@@ -2,9 +2,9 @@
 ## Scope and Acceptance Criteria
 
 **Course:** SWE 305 – Software Project Management  
-**Document Version:** 0.1  
-**Date:** November 23, 2026  
-**Document Status:** Draft – Pending Review  
+**Document Version:** 1.0  
+**Date:** November 29, 2026  
+**Document Status:** Approved Baseline  
 **Responsible:** Umut Arda Ekiz (Project Manager)  
 **Prepared by:** Yusuf Büyüktaş
 
@@ -89,13 +89,18 @@ The project is subject to the following constraints:
 
 ## 4. Scope Approval
 
-**Status:** Pending Project Manager Review
+**Status:** Approved by Project Manager (November 29, 2026)
 
-The scope must be reviewed against the Project Charter and Project Plan before the project's technical rules and acceptance checklist are finalized.
+The scope has been reviewed against the Project Charter and Project Plan and adopted as the implementation baseline.
+
+**Selected Pilot Route & Stop (Shared Demo Data):**
+- **Pilot Bus Line:** 19K – Kampüs / Merkez
+- **Pilot Bus Stop:** Mühendislik Fakültesi Durağı
+- **Technology Baseline:** Flutter, Python/FastAPI, PostgreSQL, Redis, JWT
 
 ## 5. Technical Rule Decisions
 
-**Decision Status:** Proposed – Pending Team Approval
+**Decision Status:** Approved Baseline (November 29, 2026)
 
 The following operating rules are based on the DemandSense Bus Project Plan. They must be reviewed and approved by the project team before implementation.
 
@@ -185,7 +190,7 @@ The following decisions require team confirmation before implementation:
 - Cooldown key and event-sharing semantics.
 - Attribution of shared bus stops to selected lines.
 
-**Approval Status:** Pending Review
+**Approval Status:** Approved (November 29, 2026)
 
 ## 6. Project Acceptance Criteria
 
@@ -296,12 +301,12 @@ The status of each acceptance criterion will be updated as testing progresses.
 
 ## 8. Review and Approval
 
-**Document Status:** Draft – Pending Review
+**Document Status:** Approved Baseline (v1.0)
 
 **Prepared by:** Yusuf Büyüktaş
 
 **Project Manager:** Umut Arda Ekiz
 
-**Approval Status:** Pending
+**Approval Status:** Approved (November 29, 2026)
 
-The project manager and team must review the scope, technical rules, and acceptance criteria before adopting them as the approved project baseline.
+The scope, technical rules, pilot dataset (`19K – Kampüs / Merkez`, `Mühendislik Fakültesi Durağı`), and acceptance criteria have been approved as the project baseline.
