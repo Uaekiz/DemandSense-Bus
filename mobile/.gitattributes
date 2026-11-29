@@ -1,0 +1,5 @@
+# Preserve Unix line endings for the Gradle shell script.
+/android/gradlew text eol=lf
+
+# Preserve Windows line endings for the Gradle batch script.
+/android/gradlew.bat text eol=crlf
