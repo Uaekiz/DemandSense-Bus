@@ -24,18 +24,27 @@ class BaselineEvaluator:
         return local.hour * 4 + local.minute // 15
 
     @staticmethod
-    def evaluateDemand(
+    def calculateRatio(
         current_score: int, baseline_score: Decimal | float | int | None
-    ) -> DemandComparison:
-        """Compare accepted points with the selected line and slot baseline."""
+    ) -> Decimal | None:
+        """Return the unrounded ratio when the baseline is usable."""
         if baseline_score is None:
-            return DemandComparison("INSUFFICIENT_DATA", None)
+            return None
 
         baseline = Decimal(str(baseline_score))
         if not baseline.is_finite() or baseline <= 0:
+            return None
+        return Decimal(current_score) / baseline
+
+    @classmethod
+    def compareScores(
+        cls, current_score: int, baseline_score: Decimal | float | int | None
+    ) -> DemandComparison:
+        """Classify accepted points against the selected line and slot baseline."""
+        ratio = cls.calculateRatio(current_score, baseline_score)
+        if ratio is None:
             return DemandComparison("INSUFFICIENT_DATA", None)
 
-        ratio = Decimal(current_score) / baseline
         category: DemandCategory = "NORMAL"
         if ratio < Decimal("0.80"):
             category = "QUIETER"

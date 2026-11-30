@@ -31,13 +31,22 @@ def test_slot_index_rejects_naive_timestamp():
         (8, 10, "NORMAL", 0.8),
         (12, 10, "NORMAL", 1.2),
         (13, 10, "BUSIER", 1.3),
+        (799, 1000, "QUIETER", 0.799),
+        (1201, 1000, "BUSIER", 1.201),
         (2, Decimal("2.5"), "NORMAL", 0.8),
         (0, 10, "QUIETER", 0.0),
         (4, None, "INSUFFICIENT_DATA", None),
         (4, 0, "INSUFFICIENT_DATA", None),
     ],
 )
-def test_evaluate_demand(current_score, baseline_score, category, ratio):
-    result = BaselineEvaluator.evaluateDemand(current_score, baseline_score)
+def test_compare_scores(current_score, baseline_score, category, ratio):
+    result = BaselineEvaluator.compareScores(current_score, baseline_score)
 
     assert result == DemandComparison(category, ratio)
+
+
+def test_calculate_ratio_returns_an_unrounded_decimal():
+    ratio = BaselineEvaluator.calculateRatio(799, Decimal("1000"))
+
+    assert isinstance(ratio, Decimal)
+    assert ratio == Decimal("0.799")
