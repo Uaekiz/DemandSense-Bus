@@ -162,19 +162,72 @@ The project follows an iterative Agile/Kanban delivery model coordinated by the 
 > - **UC-05:** View Relative Demand Status *(Mapped to FR-14, FR-15, FR-16, FR-17, FR-18)*
 > - **UC-06:** Execute Synthetic Simulation via Admin/Test Panel *(Mapped to FR-19, FR-20)*
 
-*(Template to duplicate for UC-01 through UC-06)*
+#### UC-01 — User Authentication (Sign In)
+
+*Mapped to FR-01, FR-02, FR-03.*
 
 | Field | Details |
 |---|---|
-| **Use Case ID & Name** | UC-XX: [Name] |
-| **Actors** | [Primary Actor(s)] |
-| **Pre-conditions** | [What must be true before starting] |
-| **Post-conditions** | [System state after successful completion] |
-| **Typical Flow of Events** | 1. ... 2. ... 3. ... |
-| **Alternative Flow of Events** | A1. ... |
-| **Exceptional Flow of Events** | E1. ... |
+| **Actors** | Commuter |
+| **Pre-conditions** | The user has a registered account and has opened the sign-in screen. |
+| **Post-conditions** | After successful sign-in, the app has a signed access token and displays the line list. The API uses the verified token to identify the user on protected requests. |
+| **Typical Flow of Events** | 1. The user enters their email and password. 2. The app submits `POST /auth/login`. 3. The API verifies the password against the stored hash and returns a signed JWT and the user profile. 4. The app opens the line list. |
+| **Alternative Flow of Events** | **A1 — Existing session:** On app startup, the app sends `GET /auth/me` with the stored token. If the token is valid, the user continues to the line list. |
+| **Exceptional Flow of Events** | **E1 — Incorrect email or password:** The API returns `401 INVALID_CREDENTIALS` and the app stays on the sign-in screen. **E2 — Missing, invalid, or expired token:** A protected endpoint returns the applicable `401` error and the app prompts the user to sign in. |
 
+#### UC-02 — Browse Pilot Bus Lines and Stops
+
+*Mapped to FR-04, FR-05, FR-06.*
+
+| Field | Details |
+|---|---|
+| **Actors** | Signed-in commuter |
+| **Pre-conditions** | The user has a valid session and has opened the line list. |
+| **Post-conditions** | The app displays the selected line and its stops in route order. If the user selects a stop, the app displays its details. |
+| **Typical Flow of Events** | 1. The app calls `GET /lines` and displays the pilot lines. 2. The user selects 19K (`line_id=1`). 3. The app calls `GET /lines/1` and displays the five stops in route order. 4. The user selects Mühendislik Fakültesi Durağı (`stop_id=101`) and the app opens the stop detail screen. |
+| **Alternative Flow of Events** | **A1 — Request in progress:** The app displays a loading indicator. **A2 — Empty line list:** The app displays a message that no pilot lines are available. |
+| **Exceptional Flow of Events** | **E1 — Unknown line:** The API returns `404 NOT_FOUND` and the app displays an error. **E2 — Network failure:** The app displays a connection error. **E3 — Expired session:** The API returns `401 TOKEN_EXPIRED` and the app prompts the user to sign in. |
+
+#### UC-03 — Submit Stop View Event
+
+*Mapped to FR-07, FR-09, FR-10, FR-11, FR-12, FR-13.*
+
+| Field | Details |
+|---|---|
+| **Actors** | Signed-in commuter |
+| **Pre-conditions** | The user has a valid session and has opened the details of 19K (`line_id=1`), which serves Mühendislik Fakültesi Durağı (`stop_id=101`). |
+| **Post-conditions** | An accepted event is stored with 1 point and starts a 900-second cooldown. An ineligible event is stored with 0 points. A suppressed event creates no database record. |
+| **Typical Flow of Events** | 1. The user opens the stop screen. 2. The app measures the viewing time and sends one `STOP_VIEW` event when the user leaves the screen. 3. The API validates the line and stop. 4. If the view lasts at least 3 seconds and the cooldown key is acquired, the API records the event as `ACCEPTED` and awards 1 point. |
+| **Alternative Flow of Events** | **A1 — Under 3 seconds:** The API records `NOT_ELIGIBLE` with 0 points, returns an event ID, and skips cooldown. **A2 — Active cooldown:** The API returns `SUPPRESSED_COOLDOWN` with 0 points and a null event ID. The existing cooldown continues. |
+| **Exceptional Flow of Events** | **E1 — Expired session:** `401 TOKEN_EXPIRED`. **E2 — Unknown line or stop:** `404 NOT_FOUND`. **E3 — Redis unavailable during cooldown acquisition:** `503 COOLDOWN_UNAVAILABLE`, with no points awarded. |
+
+#### UC-04 — Open Direct Line Tracking (+3 Event)
+
+*Mapped to FR-08, FR-09, FR-10, FR-12, FR-13.*
+
+| Field | Details |
+|---|---|
+| **Actors** | Signed-in commuter |
+| **Pre-conditions** | The user has a valid session and has selected a pilot bus line. |
+| **Post-conditions** | An accepted event is stored with 3 points for the selected line and starts a 900-second cooldown. A suppressed event creates no database record and adds no points. |
+| **Typical Flow of Events** | 1. The user opens tracking for 19K. 2. The app sends `POST /events` with `event_type=LINE_TRACKING` and `line_id=1`. 3. The API validates the event, identifies the user from the JWT, and assigns the server timestamp. 4. The API atomically acquires the cooldown key for the user and line. 5. The API records the event as `ACCEPTED` and returns 3 points. |
+| **Alternative Flow of Events** | **A1 — Active cooldown:** The API returns `SUPPRESSED_COOLDOWN` with 0 points, a null event ID, and the remaining wait time. The existing cooldown continues. |
+| **Exceptional Flow of Events** | **E1 — Expired session:** `401 TOKEN_EXPIRED`. **E2 — Unknown line:** `404 NOT_FOUND`. **E3 — Redis unavailable during cooldown acquisition:** `503 COOLDOWN_UNAVAILABLE`, with no points awarded. |
+
+#### UC-05 — View Relative Demand Status
+
+*Mapped to FR-14, FR-15, FR-16, FR-17, FR-18.*
+
+| Field | Details |
+|---|---|
+| **Actors** | Signed-in commuter |
+| **Pre-conditions** | The user has a valid session and has opened the detail screen for a pilot line or one of its stops. |
+| **Post-conditions** | The app displays the relative demand category for the selected line and a disclaimer explaining that the estimate is based on in-app interest. |
+| **Typical Flow of Events** | 1. The app requests `GET /lines/1/demand` for 19K. 2. The API sums points from `ACCEPTED` events for 19K over the last 15 minutes. 3. The API retrieves the historical baseline for the current 15-minute slot in `Europe/Istanbul`. 4. The API divides the current score by the positive baseline and returns `QUIETER` below 0.80, `NORMAL` from 0.80 through 1.20, or `BUSIER` above 1.20. 5. The app displays the returned category and disclaimer. |
+| **Alternative Flow of Events** | **A1 — Missing or zero baseline:** The API returns `INSUFFICIENT_DATA` with a null ratio. The app displays the insufficient reference data message. |
+| **Exceptional Flow of Events** | **E1 — Unknown line:** `404 NOT_FOUND`. **E2 — Expired session:** `401 TOKEN_EXPIRED`. **E3 — Network failure:** The app displays an error while loading the demand status. |
 ---
+
 
 ## 3. Software Design
 
@@ -263,8 +316,19 @@ When the user opens the line detail, the app calls `GET /lines/{id}/demand`. `Ba
 ### 4.5 Test Cases
 
 #### 4.5.1 Unit Test Cases
-> **[Assigned to: Hüseyin Yılmaz]**  
-> Include table covering: `UT-01` (2.9s -> 0), `UT-02` (3.0s -> +1), `UT-03` (direct tracking -> +3), `UT-04` (899s suppressed), `UT-05` (900s accepted), `UT-06` (ratio < 0.80 -> Quieter), `UT-07` (0.80 & 1.20 inclusive -> Normal), `UT-08` (ratio > 1.20 -> Busier), `UT-09` (missing/zero baseline -> Insufficient Reference Data).
+> **[Assigned to: Hüseyin Yılmaz]** 
+
+| Test ID | Scenario | Input / Setup | Expected Result | Traceability | Status |
+|---|---|---|---|---|---|
+| UT-01 | Stop view below the scoring threshold | `STOP_VIEW`, `dwell_seconds=2.9` | The scoring engine returns `0` points. | FR-07, FR-10 / UC-03 / AC2 | Not Executed |
+| UT-02 | Stop view at the scoring threshold | `STOP_VIEW`, `dwell_seconds=3.0` | The scoring engine returns `1` point before cooldown is applied. | FR-07, FR-10 / UC-03 / AC2 | Not Executed |
+| UT-03 | Direct line tracking | `LINE_TRACKING` for line `1` | The scoring engine returns `3` points before cooldown is applied. | FR-08, FR-10 / UC-04 / AC2 | Not Executed |
+| UT-04 | Duplicate event after 899 seconds | Same user and target. Simulate an existing Redis key with 1 second remaining. | Cooldown acquisition fails. The event is `SUPPRESSED_COOLDOWN` and adds `0` points. | FR-12, FR-13, NFR-04 / UC-03, UC-04 / AC3 | Not Executed |
+| UT-05 | Eligible event at 900 seconds | Same user and target. Simulate that the previous key has expired and Redis creates a new key. | Cooldown acquisition succeeds. The event is `ACCEPTED` and starts a new 900-second cooldown. | FR-12, FR-13, NFR-04 / UC-03, UC-04 / AC3 | Not Executed |
+| UT-06 | Ratio below the lower threshold | Current score `7`, baseline `10` | Ratio `0.70`, category `QUIETER`. | FR-16 / UC-05 / AC5 | Not Executed |
+| UT-07 | Ratios at both category boundaries | Current scores `8` and `12`, each with baseline `10` | Ratios `0.80` and `1.20` both return `NORMAL`. | FR-16 / UC-05 / AC5 | Not Executed |
+| UT-08 | Ratio above the upper threshold | Current score `13`, baseline `10` | Ratio `1.30`, category `BUSIER`. | FR-16 / UC-05 / AC5 | Not Executed |
+| UT-09 | Missing or zero baseline | Current score `4`. Test with a missing baseline and with baseline `0`. | Both inputs return `INSUFFICIENT_DATA` with `ratio=null`. | FR-17 / UC-05 / AC5 | Not Executed |
 
 #### 4.5.2 System-Level Test Scenarios
 > **[Assigned to: Yusuf Büyüktaş]**  
