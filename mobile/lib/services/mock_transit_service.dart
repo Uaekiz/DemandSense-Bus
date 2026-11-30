@@ -19,9 +19,11 @@ class MockTransitService implements TransitService {
     'code': '19K',
     'name': 'Kampüs / Merkez',
     'stops': [
-      {'id': 100, 'name': 'Kampüs Girişi', 'sequence': 1},
+      {'id': 100, 'name': 'Esentepe Kampüs Son Durak', 'sequence': 1},
       {'id': 101, 'name': 'Mühendislik Fakültesi Durağı', 'sequence': 2},
-      {'id': 102, 'name': 'Merkez', 'sequence': 3},
+      {'id': 102, 'name': 'Serdivan Belediyesi', 'sequence': 3},
+      {'id': 103, 'name': 'Kent Meydanı', 'sequence': 4},
+      {'id': 104, 'name': 'Sakarya Park', 'sequence': 5},
     ],
   };
 

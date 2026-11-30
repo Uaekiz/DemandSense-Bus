@@ -48,6 +48,8 @@ void main() {
     expect(result.status, EventStatus.accepted);
     expect(result.points, 1);
     expect(result.eventId, isNotNull);
+    expect(result.cooldownUntil, now.add(const Duration(seconds: 900)));
+    expect(result.retryAfterSeconds, isNull);
     expect(store.getCurrentScore(1), 8);
   });
 
@@ -58,6 +60,9 @@ void main() {
 
     expect(result.status, EventStatus.notEligible);
     expect(result.points, 0);
+    expect(result.eventId, isNotNull);
+    expect(result.cooldownUntil, isNull);
+    expect(result.retryAfterSeconds, isNull);
     expect(store.getCurrentScore(1), 7);
   });
 
@@ -92,8 +97,9 @@ void main() {
     final result = await eventService.submitEvent(stopView(5.0));
 
     expect(result.status, EventStatus.suppressedCooldown);
-
+    expect(result.eventId, isNull);
     expect(result.points, 0);
+    expect(result.cooldownUntil, isNull);
     expect(result.retryAfterSeconds, 900);
     expect(store.getCurrentScore(1), 8);
   });
@@ -199,5 +205,79 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('Accepts all five approved pilot stop IDs', () async {
+    await login();
+
+    for (final stopId in [100, 101, 102, 103, 104]) {
+      final result = await eventService.submitEvent(
+        stopView(3.0, stopId: stopId),
+      );
+
+      expect(result.status, EventStatus.accepted);
+      expect(result.eventId, isNotNull);
+      expect(result.points, 1);
+    }
+
+    expect(store.getCurrentScore(1), 12);
+  });
+
+  test('Returns unique event IDs for short stop views', () async {
+    await login();
+
+    final first = await eventService.submitEvent(stopView(2.9));
+
+    final second = await eventService.submitEvent(stopView(1.0));
+
+    expect(first.status, EventStatus.notEligible);
+    expect(second.status, EventStatus.notEligible);
+    expect(first.eventId, isNotNull);
+    expect(second.eventId, isNotNull);
+    expect(first.eventId, isNot(second.eventId));
+
+    expect(first.points, 0);
+    expect(second.points, 0);
+    expect(store.getCurrentScore(1), 7);
+  });
+
+  test('Accepted and non-eligible events have distinct IDs', () async {
+    await login();
+
+    final shortView = await eventService.submitEvent(stopView(2.9));
+
+    final acceptedView = await eventService.submitEvent(stopView(3.0));
+
+    final suppressedView = await eventService.submitEvent(stopView(4.0));
+
+    expect(shortView.status, EventStatus.notEligible);
+    expect(acceptedView.status, EventStatus.accepted);
+    expect(suppressedView.status, EventStatus.suppressedCooldown);
+
+    expect(shortView.eventId, isNotNull);
+    expect(acceptedView.eventId, isNotNull);
+    expect(shortView.eventId, isNot(acceptedView.eventId));
+    expect(suppressedView.eventId, isNull);
+
+    expect(store.getCurrentScore(1), 8);
+  });
+
+  test('Short views remain non-eligible during active cooldown', () async {
+    await login();
+
+    await eventService.submitEvent(stopView(4.0));
+
+    final shortView = await eventService.submitEvent(stopView(2.9));
+
+    expect(shortView.status, EventStatus.notEligible);
+    expect(shortView.eventId, isNotNull);
+    expect(shortView.points, 0);
+    expect(shortView.cooldownUntil, isNull);
+
+    final repeatedView = await eventService.submitEvent(stopView(4.0));
+
+    expect(repeatedView.status, EventStatus.suppressedCooldown);
+    expect(repeatedView.retryAfterSeconds, 900);
+    expect(store.getCurrentScore(1), 8);
   });
 }
