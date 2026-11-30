@@ -149,8 +149,27 @@ The project follows an iterative Agile/Kanban delivery model coordinated by the 
 - **NFR-08 (Usability & Clarity):** Demand indicators shall be labeled explicitly as relative app demand (not physical passenger counts) so users cannot misinterpret them as exact bus occupancy.
 
 ### 2.4 Overall Use Case Diagram
-> **[Assigned to: Faruk Turnalı]**  
-> Insert the overall UML Use Case Diagram image here (e.g., `docs/diagrams/use_case_diagram.png`) showing actors (`Standard Commuter`, `Admin / Tester`) and use cases (`UC-01` through `UC-06`).
+
+The overall UML Use Case Diagram illustrates the
+interactions between the primary actors and the
+DemandSense Bus system.
+
+The Standard Commuter can authenticate, browse pilot
+bus lines and stops, submit stop-view interactions,
+open direct line tracking, and view relative demand
+status.
+
+The Admin / Tester can authenticate and execute
+synthetic simulation scenarios through the protected
+admin/test panel.
+
+![Overall Use Case Diagram](diagrams/use_case_diagram.png)
+
+*Figure 1. Overall UML Use Case Diagram of DemandSense Bus.*
+
+All protected use cases require a valid authenticated
+session. The use cases correspond to UC-01 through
+UC-06 defined in Section 2.5.
 
 ### 2.5 Detailed Use Cases
 > **[Assigned to: Hüseyin Yılmaz (`UC-01` to `UC-05`) & Muhammet Ali Damgacı (`UC-06`)]**  
