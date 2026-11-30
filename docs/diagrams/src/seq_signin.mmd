@@ -1,0 +1,37 @@
+sequenceDiagram
+    autonumber
+    actor U as Commuter
+    participant M as Flutter App
+    participant API as FastAPI (Auth Router)
+    participant AS as AuthService
+    participant DB as PostgreSQL
+
+    Note over U,DB: Part A: Sign-in (FR-01)
+    U->>M: Enter email and password
+    M->>API: POST /api/v1/auth/login {email, password}
+    API->>AS: login(email, password)
+    AS->>DB: SELECT user WHERE email = ?
+    DB-->>AS: user row (password_hash, role) or none
+    alt user not found or bcrypt check fails
+        AS-->>API: invalid credentials
+        API-->>M: 401 INVALID_CREDENTIALS
+        M-->>U: Show "Email or password is incorrect"
+    else credentials valid
+        AS->>AS: Create signed JWT {sub: user_id, role, exp: +60 min}
+        AS-->>API: access_token + user
+        API-->>M: 200 {access_token, token_type, expires_in, user}
+        M->>M: Store token in secure storage
+        M-->>U: Open pilot line list
+    end
+
+    Note over U,DB: Part B: Calling a protected endpoint (FR-02, FR-03)
+    M->>API: GET /api/v1/lines  (Authorization: Bearer token)
+    API->>API: Verify JWT signature and expiry, read user_id from "sub"
+    alt token missing, invalid or expired
+        API-->>M: 401 TOKEN_MISSING / TOKEN_INVALID / TOKEN_EXPIRED
+        M-->>U: Return to sign-in screen
+    else token valid
+        API->>DB: SELECT pilot lines
+        DB-->>API: lines
+        API-->>M: 200 {items: [{id: 1, code: "19K", name: "Kampüs / Merkez"}]}
+    end

@@ -1,0 +1,61 @@
+sequenceDiagram
+    autonumber
+    actor U as Commuter
+    participant M as Flutter App
+    participant API as FastAPI (Events Router)
+    participant ES as EventService
+    participant SE as ScoringEngine
+    participant CM as CooldownManager
+    participant R as Redis
+    participant DB as PostgreSQL
+
+    U->>M: Leave stop detail screen (Mühendislik Fakültesi, line 19K)
+    M->>M: Stop dwell timer (e.g. 4.2 s)
+    M->>API: POST /api/v1/events {event_type: STOP_VIEW, line_id: 1, stop_id: 101, dwell_seconds: 4.2}
+    API->>API: Verify JWT, take user_id from token (FR-02)
+    alt token missing, invalid or expired
+        API-->>M: 401 TOKEN_INVALID / TOKEN_EXPIRED
+    end
+    API->>R: INCR rate-limit counter for user_id
+    alt limit exceeded
+        API-->>M: 429 RATE_LIMITED (Retry-After)
+    end
+    API->>ES: ingestEvent(event, user_id)
+    ES->>DB: Check line exists and stop belongs to line (line_stops)
+    alt invalid payload
+        ES-->>API: invalid
+        API-->>M: 400 INVALID_EVENT / 422 VALIDATION_ERROR
+    end
+    ES->>ES: Set server_timestamp (FR-09)
+    ES->>SE: calculatePoints(dwellSeconds, eventType)
+    alt STOP_VIEW with dwell below 3.0 s
+        SE-->>ES: 0 points (not eligible)
+        ES->>DB: saveEvent(status = NOT_ELIGIBLE, points = 0)
+        ES-->>API: NOT_ELIGIBLE
+        API-->>M: 200 {status: NOT_ELIGIBLE, points: 0}
+    else eligible (STOP_VIEW at least 3.0 s = +1, LINE_TRACKING = +3)
+        SE-->>ES: points
+        ES->>CM: setCooldown(userId, targetType, targetId, seconds = 900)
+        Note over CM,R: Check and set are one atomic Redis command,<br/>so two simultaneous requests cannot both score
+        CM->>R: SET cooldown:user:target 1 NX EX 900
+        alt Redis unavailable
+            R--xCM: connection error
+            CM-->>ES: unavailable
+            ES-->>API: unavailable
+            API-->>M: 503 COOLDOWN_UNAVAILABLE (no score recorded, NFR-05)
+        else key already exists (within 900 s)
+            R-->>CM: nil
+            CM->>R: TTL cooldown:user:target
+            R-->>CM: remaining seconds
+            CM-->>ES: not created, remaining TTL
+            ES-->>API: SUPPRESSED_COOLDOWN
+            API-->>M: 200 {status: SUPPRESSED_COOLDOWN, points: 0, retry_after_seconds}
+        else key created (first event in window)
+            R-->>CM: OK
+            CM-->>ES: created
+            ES->>DB: saveEvent(status = ACCEPTED, points, server_timestamp)
+            DB-->>ES: event_id
+            ES-->>API: ACCEPTED
+            API-->>M: 200 {status: ACCEPTED, points, cooldown_until}
+        end
+    end
