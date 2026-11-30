@@ -1,10 +1,10 @@
-# DemandSense Bus — API Contract (v0.2 — Core Approved)
+# DemandSense Bus — API Contract (v0.3 — Core Approved)
 
-**Status:** Core contract reviewed and approved by Ahmet Hilmi Güler (#3) — initial draft by Ali Caner Sezer (#4, #7, #10). Remaining `[OPEN]` items are tracked in Section 7.
+**Status:** Core contract reviewed and approved by Ahmet Hilmi Güler (#3) — initial draft by Ali Caner Sezer (#4, #7, #10). Only item #4 (rate limit) remains `[OPEN]` in Section 7.
 **Date:** 2026-11-30
 **Consumers:** Flutter mobile app (Faruk, #13), Admin/Test panel (Muhammet Ali, #12), Synthetic data/tests (Yusuf, #11 #14)
 
-> Core endpoint paths, pilot IDs, response payloads and status codes are approved for implementation. Items marked **[OPEN]** in Section 7 still require owner confirmation.
+> Core endpoint paths, pilot IDs, cooldown key formats, response payloads and status codes are approved for implementation. Remaining open item is tracked in Section 7.
 > Until the backend runs, the mobile app can use these exact JSON bodies as mock data.
 
 ---
@@ -98,7 +98,7 @@ Returns the `user` object of the current token. Used by the app on startup to ch
 
 Synthetic users for the 20-user simulation: `sim01@demandsense.local` … `sim20@demandsense.local` (password defined by Yusuf's seed script).
 
-**JWT payload:** `sub` (user id), `role`, `exp`. Token lifetime: 60 minutes. No refresh token in the prototype; on `TOKEN_EXPIRED` the app returns to the login screen. **[OPEN]**
+**JWT payload:** `sub` (user id), `role`, `exp`. Token lifetime: 60 minutes (stateless). No refresh token in the prototype; on `TOKEN_EXPIRED` the app returns to the login screen.
 
 ---
 
@@ -114,7 +114,6 @@ Pilot data IDs (finalized — every team member must use these exact values):
 | Stop | `102` | Serdivan Belediyesi | 3 |
 | Stop | `103` | Kent Meydanı | 4 |
 | Stop | `104` | Sakarya Park | 5 |
-
 
 ### 3.1 `GET /lines`
 
@@ -149,7 +148,7 @@ Pilot data IDs (finalized — every team member must use these exact values):
 }
 ```
 
-`sequence` is the stop order on the line. A stop can belong to several lines (`LineStops` table), which is why stop events must also carry `line_id` (FR-11).
+`sequence` is the stop order on the line. A stop can belong to several lines (`line_stops` table), which is why stop events must also carry `line_id` (FR-11).
 
 **404** → `NOT_FOUND`
 
@@ -232,18 +231,14 @@ Every processed event returns **200 OK** with a `status`. A suppressed event is 
 
 Errors: `400 INVALID_EVENT`, `401`, `404`, `422`, `429`, `503 COOLDOWN_UNAVAILABLE`.
 
-### 4.3 Cooldown Target **[OPEN — Hüseyin, #8]**
+### 4.3 Cooldown Target *(Decided — implemented in #29)*
 
-The approved rule: key = `(user_id, target_type, target_id)`, 900 s, atomic Redis `SET key 1 NX EX 900`; different event types for the same target share the cooldown.
+The approved rule: 900 s TTL using atomic Redis `SET key 1 NX EX 900`. A `STOP_VIEW` cooldown is scoped to the `(line_id, stop_id)` pair so viewing a shared stop for one line does not suppress another line.
 
-Proposal:
-
-| Event | `target_type` | `target_id` | Redis key example |
+| Event | `target_type` | Redis Key Format | Example |
 |---|---|---|---|
-| `STOP_VIEW` | `STOP` | `stop_id` | `cooldown:7:STOP:101` |
-| `LINE_TRACKING` | `LINE` | `line_id` | `cooldown:7:LINE:1` |
-
-To decide: should a stop view on stop 101 for line 1 and a stop view on stop 101 for another line share one cooldown? (Option: use `STOP:{line_id}:{stop_id}` as the target.)
+| `STOP_VIEW` | `STOP` | `cooldown:{user_id}:STOP:{line_id}:{stop_id}` | `cooldown:7:STOP:1:101` |
+| `LINE_TRACKING` | `LINE` | `cooldown:{user_id}:LINE:{line_id}` | `cooldown:7:LINE:1` |
 
 ---
 
@@ -315,7 +310,7 @@ Require `role = admin`, otherwise `403 FORBIDDEN`. To be detailed with Muhammet 
 | # | Question | Owner | Status |
 |---|---|---|---|
 | 1 | Final stop list and IDs for line 19K | Ahmet (#3, #5) | **Resolved** (Stops `100`–`104` finalized in Section 3) |
-| 2 | Cooldown target for shared stops (section 4.3) | Hüseyin (#8) | Open |
-| 3 | Token lifetime and whether a refresh token is needed | Ali (#4) | Open |
-| 4 | Rate limit values (e.g. 60 requests/min per user) and owner of implementation | Team | Open |
-| 5 | Is `/stops/{stop_id}` needed, or is line detail enough for the stop screen? | Faruk (#6) | Open |
+| 2 | Cooldown target for shared stops (section 4.3) | Hüseyin (#8) | **Resolved** (`cooldown:{user_id}:STOP:{line_id}:{stop_id}` and `cooldown:{user_id}:LINE:{line_id}`, implemented in #29) |
+| 3 | Token lifetime and whether a refresh token is needed | Ali (#4) | **Resolved** (60 min, no refresh token, stateless JWT) |
+| 4 | Rate limit values (e.g. 60 requests/min per user) and owner of implementation | Team | **Open** |
+| 5 | Is `/stops/{stop_id}` needed, or is line detail enough for the stop screen? | Faruk (#6) | **Resolved** (Not needed; `GET /lines/{line_id}` is enough) |

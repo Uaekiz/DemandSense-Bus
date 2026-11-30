@@ -256,7 +256,8 @@ DemandSense Bus follows a three-layer client–server architecture that runs ent
 
 ### 3.2 Database Design
 > **[Prepared by: Ahmet Hilmi Güler]**  
-PROTOSQL schema implementation matches standard PostgreSQL conventions with explicit constraints (`PK`, `FK`, `UQ`, `nullable`). Database table and field names use the exact lowercase `snake_case` naming specified in current API/backend contracts. The database diagram below details the six core system entities and their respective associations:
+
+PostgreSQL schema implementation matches standard PostgreSQL conventions with explicit constraints (`PK`, `FK`, `UQ`, `nullable`). Database table and field names use the exact lowercase `snake_case` naming specified in current API/backend contracts. The database diagram below details the six core system entities and their respective associations:
 
 - **users**: Holds authenticated user identities, standard commuters, and administrators/testers.
 - **bus_lines**: Configures available pilot bus lines (including the core `19K - Kampüs / Merkez` line).
@@ -269,10 +270,10 @@ PROTOSQL schema implementation matches standard PostgreSQL conventions with expl
 
 ### 3.3 Class Diagram
 > **[Prepared by: Ahmet Hilmi Güler]**  
-The class diagram maps the layered architectural components of the FastAPI and mobile backends. It outlines the logical objects (Model, Domain) and programmatic modules/services (Controllers, Evaluators, Managers) handling standard commuter operations, anti-spam protections, and administrative test execution[cite: 1, 8]:
+The class diagram maps the layered architectural components of the FastAPI and mobile backends. It outlines the logical objects (Model, Domain) and programmatic modules/services (Controllers, Evaluators, Managers) handling standard commuter operations, anti-spam protections, and administrative test execution:
 
-- **Domain Model Layer**: Represents key PostgreSQL tables mapped to Python / API schemas (PascalCase: `User`, `BusLine`, `BusStop`, `LineStop`, `InteractionEvent`, `HistoricalBaseline`)[cite: 8].
-- **Service/Logic Layer**: Core server modules including `AuthService` (session processing), `TransitService` (line retrieval), `EventService` (activity tracking validation), `ScoringEngine` (point allocation rules), `CooldownManager` (suppression validation based on Redis), and `BaselineEvaluator` (demand scoring and comparison)[cite: 1, 8].
+- **Domain Model Layer**: Represents key PostgreSQL tables mapped to Python / API schemas (PascalCase: `User`, `BusLine`, `BusStop`, `LineStop`, `InteractionEvent`, `HistoricalBaseline`).
+- **Service/Logic Layer**: Core server modules including `AuthService` (session processing), `TransitService` (line retrieval), `EventService` (activity tracking validation), `ScoringEngine` (point allocation rules), `CooldownManager` (suppression validation based on Redis), and `BaselineEvaluator` (demand scoring and comparison).
 
 ![3.3 Class Diagram UML](diagrams/class_diagram.jpg)
 
