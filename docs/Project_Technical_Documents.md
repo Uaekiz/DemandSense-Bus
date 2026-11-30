@@ -274,12 +274,27 @@ DemandSense Bus follows a three-layer client–server architecture that runs ent
 **Data layer.** *PostgreSQL* stores persistent data: users, bus lines, bus stops, the line–stop relation, interaction events and historical baselines. *Redis* stores short-lived control data: cooldown keys created atomically with `SET key 1 NX EX 900`, so concurrent duplicate requests cannot both be counted, and rate-limit counters. If Redis is unavailable, the backend rejects scoring with an explicit error instead of recording unverified scores (NFR-05). A *synthetic data generator* seeds the pilot line `19K – Kampüs / Merkez`, historical baselines and 20 synthetic users for repeatable tests.
 
 ### 3.2 Database Design
-> **[Assigned to: Ahmet Hilmi Güler]**  
-> Insert ER / Database Design diagram (`docs/diagrams/database_design.png`) showing entity names and relationships (e.g., `Users`, `BusLines`, `BusStops`, `LineStops`, `InteractionEvents`, `HistoricalBaselines`). Attribute details are optional per course guidelines.
+> **[Prepared by: Ahmet Hilmi Güler]**  
+
+PostgreSQL schema implementation matches standard PostgreSQL conventions with explicit constraints (`PK`, `FK`, `UQ`, `nullable`). Database table and field names use the exact lowercase `snake_case` naming specified in current API/backend contracts. The database diagram below details the six core system entities and their respective associations:
+
+- **users**: Holds authenticated user identities, standard commuters, and administrators/testers.
+- **bus_lines**: Configures available pilot bus lines (including the core `19K - Kampüs / Merkez` line).
+- **bus_stops**: Configures shared physical stop locations (including `Mühendislik Fakültesi Durağı`).
+- **line_stops**: Associates stops with transit lines under specified sequence (stopping order) constraints.
+- **interaction_events**: Chronicled user behaviors with weighted event status classification (`ACCEPTED`, `NOT_ELIGIBLE`).
+- **historical_baselines**: Aggregated time-slice reference performance data for baseline calculations.
+
+![3.2 Database Design ERD](diagrams/database_design.jpg)
 
 ### 3.3 Class Diagram
-> **[Assigned to: Ahmet Hilmi Güler]**  
-> Insert UML Class Diagram (`docs/diagrams/class_diagram.png`) showing core domain/service classes and their relationships (e.g., `AuthService`, `TransitService`, `EventIngestionService`, `ScoringEngine`, `CooldownManager`, `BaselineEvaluator`, `SimulationRunner`).
+> **[Prepared by: Ahmet Hilmi Güler]**  
+The class diagram maps the layered architectural components of the FastAPI and mobile backends. It outlines the logical objects (Model, Domain) and programmatic modules/services (Controllers, Evaluators, Managers) handling standard commuter operations, anti-spam protections, and administrative test execution:
+
+- **Domain Model Layer**: Represents key PostgreSQL tables mapped to Python / API schemas (PascalCase: `User`, `BusLine`, `BusStop`, `LineStop`, `InteractionEvent`, `HistoricalBaseline`).
+- **Service/Logic Layer**: Core server modules including `AuthService` (session processing), `TransitService` (line retrieval), `EventService` (activity tracking validation), `ScoringEngine` (point allocation rules), `CooldownManager` (suppression validation based on Redis), and `BaselineEvaluator` (demand scoring and comparison).
+
+![3.3 Class Diagram UML](diagrams/class_diagram.jpg)
 
 ### 3.4 Sequence Diagrams
 > **[Prepared by: Ali Caner Sezer]**
