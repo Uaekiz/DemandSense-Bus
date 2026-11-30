@@ -25,7 +25,7 @@ class MockEventService implements EventService {
 
     if (event.eventType == EventType.stopView && event.dwellSeconds! < 3.0) {
       return EventResponse(
-        eventId: null,
+        eventId: store.nextEventId(),
         status: EventStatus.notEligible,
         points: 0,
         serverTimestamp: now,
@@ -49,7 +49,6 @@ class MockEventService implements EventService {
         status: EventStatus.suppressedCooldown,
         points: 0,
         serverTimestamp: now,
-        cooldownUntil: existingCooldown,
         retryAfterSeconds: retryAfterSeconds,
       );
     }
@@ -69,7 +68,6 @@ class MockEventService implements EventService {
       points: points,
       serverTimestamp: now,
       cooldownUntil: cooldownUntil,
-      retryAfterSeconds: 900,
     );
   }
 
@@ -83,7 +81,7 @@ class MockEventService implements EventService {
     }
 
     if (event.eventType == EventType.stopView) {
-      const validStopIds = [100, 101, 102];
+      const validStopIds = [100, 101, 102, 103, 104];
 
       if (!validStopIds.contains(event.stopId)) {
         throw const ApiException(

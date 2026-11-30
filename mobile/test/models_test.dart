@@ -182,7 +182,12 @@ void main() {
       });
 
       expect(response.status, EventStatus.notEligible);
+      expect(response.eventId, 5022);
       expect(response.points, 0);
+      expect(response.cooldownUntil, isNull);
+      expect(response.retryAfterSeconds, isNull);
+      expect(response.isAccepted, isFalse);
+      expect(response.isSuppressed, isFalse);
     });
   });
 }

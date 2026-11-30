@@ -334,7 +334,7 @@ void main() {
 
     controlled.completer.complete(
       EventResponse(
-        eventId: null,
+        eventId: 5022,
         status: EventStatus.notEligible,
         points: 0,
         serverTimestamp: DateTime.utc(2026, 11, 29, 12),

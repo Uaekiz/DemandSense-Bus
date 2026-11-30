@@ -33,19 +33,57 @@ void main() {
     expect(lines.first.stops, isEmpty);
   });
 
-  test('Returns pilot line detail with stops', () async {
+  test('Returns pilot line detail with five stops', () async {
     await login();
 
     final line = await transitService.getLineDetail(1);
 
     expect(line.id, 1);
-    expect(line.stops.length, 3);
+    expect(line.code, '19K');
+    expect(line.name, 'Kampüs / Merkez');
+    expect(line.stops.length, 5);
 
     final pilotStop = line.stops.firstWhere((stop) => stop.id == 101);
 
     expect(pilotStop.name, 'Mühendislik Fakültesi Durağı');
 
     expect(pilotStop.sequence, 2);
+  });
+
+  test('Matches approved API v0.2 pilot stop IDs', () async {
+    await login();
+
+    final line = await transitService.getLineDetail(1);
+
+    expect(line.stops.map((stop) => stop.id).toList(), [
+      100,
+      101,
+      102,
+      103,
+      104,
+    ]);
+  });
+
+  test('Matches approved API v0.2 pilot stop names', () async {
+    await login();
+
+    final line = await transitService.getLineDetail(1);
+
+    expect(line.stops.map((stop) => stop.name).toList(), [
+      'Esentepe Kampüs Son Durak',
+      'Mühendislik Fakültesi Durağı',
+      'Serdivan Belediyesi',
+      'Kent Meydanı',
+      'Sakarya Park',
+    ]);
+  });
+
+  test('Preserves approved stop sequence', () async {
+    await login();
+
+    final line = await transitService.getLineDetail(1);
+
+    expect(line.stops.map((stop) => stop.sequence).toList(), [1, 2, 3, 4, 5]);
   });
 
   test('Rejects unknown line ID', () async {

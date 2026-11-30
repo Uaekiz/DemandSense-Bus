@@ -137,9 +137,11 @@ void main() {
         'code': '19K',
         'name': 'Kampüs / Merkez',
         'stops': [
-          {'id': 100, 'name': 'Kampüs Girişi', 'sequence': 1},
+          {'id': 100, 'name': 'Esentepe Kampüs Son Durak', 'sequence': 1},
           {'id': 101, 'name': 'Mühendislik Fakültesi Durağı', 'sequence': 2},
-          {'id': 102, 'name': 'Merkez', 'sequence': 3},
+          {'id': 102, 'name': 'Serdivan Belediyesi', 'sequence': 3},
+          {'id': 103, 'name': 'Kent Meydanı', 'sequence': 4},
+          {'id': 104, 'name': 'Sakarya Park', 'sequence': 5},
         ],
       });
 
@@ -147,9 +149,37 @@ void main() {
         jsonDecode(jsonEncode(line.toJson())) as Map<String, dynamic>,
       );
 
-      expect(restored.stops.map((stop) => stop.id).toList(), [100, 101, 102]);
+      expect(restored.stops.map((stop) => stop.id).toList(), [
+        100,
+        101,
+        102,
+        103,
+        104,
+      ]);
 
-      expect(restored.stops.map((stop) => stop.sequence).toList(), [1, 2, 3]);
+      expect(restored.stops.map((stop) => stop.name).toList(), [
+        'Esentepe Kampüs Son Durak',
+        'Mühendislik Fakültesi Durağı',
+        'Serdivan Belediyesi',
+        'Kent Meydanı',
+        'Sakarya Park',
+      ]);
+
+      expect(restored.stops.map((stop) => stop.sequence).toList(), [
+        1,
+        2,
+        3,
+        4,
+        5,
+      ]);
+
+      expect(restored.stops.map((stop) => stop.sequence).toList(), [
+        1,
+        2,
+        3,
+        4,
+        5,
+      ]);
     });
   });
 
