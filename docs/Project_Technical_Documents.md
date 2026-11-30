@@ -149,8 +149,27 @@ The project follows an iterative Agile/Kanban delivery model coordinated by the 
 - **NFR-08 (Usability & Clarity):** Demand indicators shall be labeled explicitly as relative app demand (not physical passenger counts) so users cannot misinterpret them as exact bus occupancy.
 
 ### 2.4 Overall Use Case Diagram
-> **[Assigned to: Faruk Turnalı]**  
-> Insert the overall UML Use Case Diagram image here (e.g., `docs/diagrams/use_case_diagram.png`) showing actors (`Standard Commuter`, `Admin / Tester`) and use cases (`UC-01` through `UC-06`).
+
+The overall UML Use Case Diagram illustrates the
+interactions between the primary actors and the
+DemandSense Bus system.
+
+The Standard Commuter can authenticate, browse pilot
+bus lines and stops, submit stop-view interactions,
+open direct line tracking, and view relative demand
+status.
+
+The Admin / Tester can authenticate and execute
+synthetic simulation scenarios through the protected
+admin/test panel.
+
+![Overall Use Case Diagram](diagrams/use_case_diagram.png)
+
+*Figure 1. Overall UML Use Case Diagram of DemandSense Bus.*
+
+All protected use cases require a valid authenticated
+session. The use cases correspond to UC-01 through
+UC-06 defined in Section 2.5.
 
 ### 2.5 Detailed Use Cases
 > **[Assigned to: Hüseyin Yılmaz (`UC-01` to `UC-05`) & Muhammet Ali Damgacı (`UC-06`)]**  
@@ -285,13 +304,168 @@ When the user leaves a stop screen, the app sends a `STOP_VIEW` event with the s
 
 When the user opens the line detail, the app calls `GET /lines/{id}/demand`. `BaselineEvaluator.evaluateDemand()` sums the points of accepted events for that line in the last 15 minutes, calculates the current `slot_index` from Europe/Istanbul local time and loads the baseline score for the same line and slot from `historical_baselines`. If the baseline is missing or zero, the result is *Insufficient Reference Data* and no ratio is calculated. Otherwise `calculateRatio()` computes `current score / baseline`, which is classified with the 0.80 and 1.20 thresholds. The response contains the category, scores, ratio, time window and a disclaimer, and the app shows the category together with a note that it is not a passenger count (NFR-08).
 
+
 ### 3.5 User Interface Mockups
-> **[Assigned to: Faruk Turnalı (Mobile) & Muhammet Ali Damgacı (Admin/Test Panel)]**  
-> Insert UI mockups (`docs/mockups/...`) for:
-> 1. Sign-In Screen
-> 2. Pilot Bus Line List Screen (`19K - Kampüs / Merkez`)
-> 3. Line Detail & Stop Detail Screen (`Mühendislik Fakültesi Durağı`) with Relative Demand Indicator
-> 4. Protected Admin / Test Simulation Panel
+
+The following mobile user interface mockups are captured
+directly from the implemented Flutter prototype running in
+mock mode on an Android emulator.
+
+The interface follows a consistent Material Design 3
+approach, using a green-based color palette, readable
+typography, card-based layouts, and clear navigation.
+
+The mobile interface is presented in Turkish to support
+the intended local commuter audience. All screenshots use
+the approved pilot dataset defined in API Contract v0.2.
+
+#### 3.5.1 Sign-In Screen
+
+The sign-in screen provides email and password input
+fields, password visibility control, and a sign-in button.
+
+Users must authenticate before accessing protected
+transit resources. The interface supports input validation,
+loading states, and authentication error messages.
+
+The demo mode notice informs users that the current
+prototype operates with mock data.
+
+<img src="mockups/01_sign_in.png" alt="Mobile Sign-In Screen" width="320">
+
+*Mobile UI Figure 1. Sign-In Screen.*
+
+**Related Use Case:** UC-01
+
+**Related Requirements:** FR-01, FR-02, FR-03
+
+#### 3.5.2 Pilot Bus Line List Screen
+
+After successful authentication, the user is presented
+with the available pilot bus lines.
+
+The screen displays the authenticated user's name,
+a searchable bus line list, refresh and sign-out controls.
+
+Users can search for a bus line by its code or name.
+Selecting the 19K - Kampüs / Merkez line opens the
+corresponding line detail screen.
+
+<img src="mockups/02_bus_line_list.png" alt="Pilot Bus Line List Screen" width="320">
+
+*Mobile UI Figure 2. Pilot Bus Line List Screen.*
+
+**Related Use Case:** UC-02
+
+**Related Requirements:** FR-04, FR-05, FR-06
+
+#### 3.5.3 Line Detail Screen
+
+The line detail screen presents information about the
+selected bus line, its current relative demand category,
+a direct line tracking action, and its ordered stop list.
+
+The approved 19K pilot route contains the following stops:
+
+| Sequence | Stop ID | Stop Name |
+|---|---|---|
+| 1 | 100 | Esentepe Kampüs Son Durak |
+| 2 | 101 | Mühendislik Fakültesi Durağı |
+| 3 | 102 | Serdivan Belediyesi |
+| 4 | 103 | Kent Meydanı |
+| 5 | 104 | Sakarya Park |
+
+The direct line tracking button generates a LINE_TRACKING
+interaction. Eligible interactions contribute three points
+according to the project scoring rules.
+
+The demand indicator presents the relative activity
+category rather than actual passenger counts or physical
+vehicle occupancy.
+
+The stop list is scrollable, allowing users to access
+all five stops on smaller mobile screens.
+
+<img src="mockups/03_line_detail.png" alt="Line Detail and Relative Demand" width="320">
+<img src="mockups/03b_line_detail_scrolled.png" alt="Complete Pilot Stop List" width="320">
+
+*Mobile UI Figure 3. Line Detail Screen and Complete Stop List.*
+
+**Related Use Cases:** UC-02, UC-04, UC-05
+
+**Related Requirements:** FR-05, FR-06, FR-08, FR-18, NFR-08
+
+#### 3.5.4 Stop Detail Screen
+
+The stop detail screen displays the selected bus stop,
+its sequence on the route, the associated bus line, and
+the current relative demand category of that line.
+
+The primary pilot stop is Mühendislik Fakültesi Durağı
+(stop ID 101), which is the second stop on line 19K.
+
+The application measures the duration of the stop view
+while the screen is active and pauses measurement when
+the application moves to the background.
+
+When the user leaves the stop detail screen, a STOP_VIEW
+interaction containing the observed dwell duration is
+submitted once. All measured durations are submitted,
+including durations shorter than three seconds.
+
+According to the scoring rules, an eligible stop view
+lasting at least three seconds contributes one point.
+Shorter views contribute zero points.
+
+<img src="mockups/04_stop_detail.png" alt="Pilot Stop Detail Screen" width="320">
+
+*Mobile UI Figure 4. Stop Detail Screen.*
+
+**Related Use Cases:** UC-02, UC-03, UC-05
+
+**Related Requirements:** FR-05, FR-06, FR-07, FR-10,
+FR-11, FR-18, NFR-08
+
+#### 3.5.5 Relative Demand Indicators
+
+The mobile application supports four relative demand
+categories:
+
+| API Category | Turkish UI Label | Visual Indicator |
+|---|---|---|
+| QUIETER | Normalden sakin | Green |
+| NORMAL | Normal | Amber |
+| BUSIER | Normalden yoğun | Red |
+| INSUFFICIENT_DATA | Yetersiz referans verisi | Blue-grey |
+
+Demand information is presented with text, color,
+and an accompanying icon to support clear interpretation.
+
+Both line and stop detail screens display a disclaimer
+explaining that the estimated demand is based on
+application interactions and does not represent actual
+passenger counts or vehicle occupancy.
+
+The screenshots demonstrate the QUIETER category using
+mock data. During real API integration, the application
+will display the category returned by the backend.
+
+**Related Use Case:** UC-05
+
+**Related Requirements:** FR-16, FR-17, FR-18, NFR-08
+
+#### 3.5.6 Protected Admin / Test Simulation Panel
+
+> **[Assigned to: Muhammet Ali Damgacı]**
+>
+> Insert the protected Admin / Test Panel mockup and
+> describe the authorized simulation, seed management,
+> and demand inspection capabilities.
+>
+> Related Use Case: UC-06
+>
+> Related Requirements: FR-19, FR-20
+
 
 ---
 
