@@ -179,8 +179,27 @@ The project follows an iterative Agile/Kanban delivery model coordinated by the 
 ## 3. Software Design
 
 ### 3.1 High-Level System Architecture
-> **[Assigned to: Ali Caner Sezer]**  
-> Insert architecture diagram (`docs/diagrams/system_architecture.png`) and a brief explanation covering: Flutter Mobile Client, Admin/Test Panel, FastAPI Backend (Auth, Transit, Ingestion, Scoring/Baseline modules), PostgreSQL (persistent data), and Redis (atomic cooldown & rate limiting).
+> **[Prepared by: Ali Caner Sezer]**
+
+![High-Level System Architecture](diagrams/system_architecture.png)
+
+DemandSense Bus follows a three-layer client–server architecture that runs entirely in a local environment.
+
+**Client layer.** The *Flutter mobile app* is used by standard commuters. It handles sign-in, lists the pilot lines, shows line and stop details, measures how long a stop screen stays open (dwell time), sends interaction events and displays the relative demand category. The *Admin/Test panel* is used by authorized testers to seed or reset data, run the 20-user synthetic scenario and inspect scores and categories. Both clients talk to the backend over HTTP with JSON bodies and send a JWT access token in the `Authorization: Bearer` header.
+
+**Backend layer (Python / FastAPI, REST, `/api/v1`).** Every request first passes through a common *request pipeline* that verifies the JWT, derives the acting user only from the token (never from the request body), checks the role for admin endpoints, applies the rate limit and validates the payload. Requests are then handled by the service classes defined in the class diagram (Section 3.3):
+
+| Class | Responsibility | Main endpoints |
+|---|---|---|
+| `AuthService` | Verifies credentials against bcrypt password hashes and issues signed JWTs | `POST /auth/login`, `GET /auth/me` |
+| `TransitService` | Returns pilot lines and the ordered stops of a line | `GET /lines`, `GET /lines/{id}` |
+| `EventService` | Validates interaction events, assigns the server-side timestamp and stores them | `POST /events` |
+| `BaselineEvaluator` | Aggregates accepted scores for the last 15 minutes and returns the relative demand category | `GET /lines/{id}/demand` |
+| Admin / Simulation | Seeds pilot data and baselines and runs synthetic scenarios (admin role only) | `/admin/*` |
+
+`EventService` uses the `ScoringEngine` (+1 for a stop view of at least 3 seconds, +3 for direct line tracking, 0 otherwise) and the `CooldownManager` (one scored event per user and target every 900 seconds). `BaselineEvaluator` divides the current score by the historical baseline of the same line and 15-minute `slot_index` (0–95, calculated in Europe/Istanbul local time) and classifies the ratio as quieter (< 0.80), normal (0.80–1.20) or busier (> 1.20), or returns *insufficient reference data* when the baseline is missing or zero.
+
+**Data layer.** *PostgreSQL* stores persistent data: users, bus lines, bus stops, the line–stop relation, interaction events and historical baselines. *Redis* stores short-lived control data: cooldown keys created atomically with `SET key 1 NX EX 900`, so concurrent duplicate requests cannot both be counted, and rate-limit counters. If Redis is unavailable, the backend rejects scoring with an explicit error instead of recording unverified scores (NFR-05). A *synthetic data generator* seeds the pilot line `19K – Kampüs / Merkez`, historical baselines and 20 synthetic users for repeatable tests.
 
 ### 3.2 Database Design
 > **[Assigned to: Ahmet Hilmi Güler]**  
@@ -191,11 +210,27 @@ The project follows an iterative Agile/Kanban delivery model coordinated by the 
 > Insert UML Class Diagram (`docs/diagrams/class_diagram.png`) showing core domain/service classes and their relationships (e.g., `AuthService`, `TransitService`, `EventIngestionService`, `ScoringEngine`, `CooldownManager`, `BaselineEvaluator`, `SimulationRunner`).
 
 ### 3.4 Sequence Diagrams
-> **[Assigned to: Ali Caner Sezer]**  
-> Insert Sequence Diagrams (`docs/diagrams/seq_*.png`) for key flows:
-> 1. User Sign-In & JWT Verification
-> 2. Interaction Event Ingestion + Redis Cooldown Check + Scoring
-> 3. Relative Demand Query & Historical Baseline Comparison
+> **[Prepared by: Ali Caner Sezer]**
+
+Endpoint names and payloads follow the API contract draft (`docs/API_Contract.md`).
+
+#### 3.4.1 User Sign-In and JWT Verification (UC-01; FR-01, FR-02, FR-03)
+
+![Sequence diagram: sign-in and JWT verification](diagrams/seq_signin.png)
+
+The app sends the email and password to `POST /auth/login`. `AuthService.login()` loads the user from PostgreSQL and compares the password with the stored bcrypt hash. Invalid credentials return `401 INVALID_CREDENTIALS`. Valid credentials return a signed JWT containing the user ID (`sub`), role and expiry, which the app keeps in secure storage. On every later request the backend verifies the token signature and expiry and reads the user identity from the token; a missing, invalid or expired token returns `401` and the app goes back to the sign-in screen.
+
+#### 3.4.2 Interaction Event Ingestion, Cooldown and Scoring (UC-03, UC-04; FR-07 – FR-13)
+
+![Sequence diagram: event ingestion, cooldown and scoring](diagrams/seq_event_ingestion.png)
+
+When the user leaves a stop screen, the app sends a `STOP_VIEW` event with the selected line, stop and measured dwell time (a `LINE_TRACKING` event carries only the line). The backend verifies the JWT and applies the per-user rate limit. `EventService.ingestEvent()` validates that the stop belongs to the line, assigns the server timestamp and asks `ScoringEngine.calculatePoints()` for the points. A stop view shorter than 3.0 seconds is stored with 0 points and does not start a cooldown (`NOT_ELIGIBLE`). For an eligible event `CooldownManager.setCooldown()` runs a single atomic `SET NX EX 900` in Redis, so checking and setting the cooldown cannot be split by a concurrent request: if the key already exists the event is suppressed (`SUPPRESSED_COOLDOWN`, 0 points, remaining seconds returned); if the key is created `EventService.saveEvent()` stores the event with its points (`ACCEPTED`). If Redis cannot be reached, the request fails with `503 COOLDOWN_UNAVAILABLE` and nothing is scored.
+
+#### 3.4.3 Relative Demand Query and Historical Baseline Comparison (UC-05; FR-14 – FR-18)
+
+![Sequence diagram: relative demand query](diagrams/seq_demand_query.png)
+
+When the user opens the line detail, the app calls `GET /lines/{id}/demand`. `BaselineEvaluator.evaluateDemand()` sums the points of accepted events for that line in the last 15 minutes, calculates the current `slot_index` from Europe/Istanbul local time and loads the baseline score for the same line and slot from `historical_baselines`. If the baseline is missing or zero, the result is *Insufficient Reference Data* and no ratio is calculated. Otherwise `calculateRatio()` computes `current score / baseline`, which is classified with the 0.80 and 1.20 thresholds. The response contains the category, scores, ratio, time window and a disclaimer, and the app shows the category together with a note that it is not a passenger count (NFR-08).
 
 ### 3.5 User Interface Mockups
 > **[Assigned to: Faruk Turnalı (Mobile) & Muhammet Ali Damgacı (Admin/Test Panel)]**  

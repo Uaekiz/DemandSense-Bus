@@ -1,0 +1,31 @@
+sequenceDiagram
+    autonumber
+    actor U as Commuter
+    participant M as Flutter App
+    participant API as FastAPI (Demand Router)
+    participant BE as BaselineEvaluator
+    participant DB as PostgreSQL
+
+    U->>M: Open line detail (19K)
+    M->>API: GET /api/v1/lines/1/demand  (Bearer token)
+    API->>API: Verify JWT
+    API->>BE: evaluateDemand(lineId = 1)
+    BE->>DB: SELECT bus_lines WHERE id = 1
+    alt line not found
+        BE-->>API: not found
+        API-->>M: 404 NOT_FOUND
+    end
+    BE->>DB: SUM(points) FROM interaction_events WHERE line_id = 1 AND status = ACCEPTED AND last 15 minutes
+    DB-->>BE: current_score (e.g. 13)
+    BE->>BE: slot_index = 15-minute slot of current Europe/Istanbul time (0-95)
+    BE->>DB: SELECT baseline_score FROM historical_baselines WHERE line_id = 1 AND slot_index = ?
+    DB-->>BE: baseline_score or none
+    alt baseline missing or equal to 0 (FR-17)
+        BE-->>API: INSUFFICIENT_DATA, ratio = null
+    else baseline positive
+        BE->>BE: calculateRatio(current, baseline)
+        Note right of BE: ratio below 0.80 = QUIETER<br/>0.80 to 1.20 = NORMAL<br/>above 1.20 = BUSIER
+        BE-->>API: category, current_score, baseline_score, ratio, window
+    end
+    API-->>M: 200 {category, label, current_score, baseline_score, ratio, window, disclaimer}
+    M-->>U: Show demand label and "not a passenger count" note (NFR-08)

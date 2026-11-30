@@ -1,0 +1,57 @@
+digraph DemandSense {
+  graph [rankdir=TB, fontname="DejaVu Sans", fontsize=13, nodesep=0.35, ranksep=0.65, pad=0.3, compound=true, newrank=true, bgcolor="white",
+         label="DemandSense Bus — High-Level System Architecture", labelloc=t, fontsize=18];
+  node  [fontname="DejaVu Sans", fontsize=11, shape=box, style="rounded,filled", penwidth=1.3, margin="0.18,0.10"];
+  edge  [fontname="DejaVu Sans", fontsize=10, color="#444444", penwidth=1.2, arrowsize=0.8];
+
+  commuter [label="Standard Commuter", shape=ellipse, fillcolor="#FFFFFF", color="#666666"];
+  tester   [label="Admin / Tester",    shape=ellipse, fillcolor="#FFFFFF", color="#666666"];
+
+  subgraph cluster_clients {
+    label="Client Layer"; style="rounded,filled"; fillcolor="#F4F8FD"; color="#3B73B9"; fontcolor="#1E4B80";
+    mobile [label="Flutter Mobile App\n\nsign-in · line list · line/stop detail\ndwell timer · line tracking · demand view", fillcolor="#E8F1FB", color="#3B73B9"];
+    panel  [label="Admin / Test Panel\n\nseed / reset data · run 20-user scenario\ninspect scores and categories", fillcolor="#E8F1FB", color="#3B73B9"];
+  }
+
+  subgraph cluster_backend {
+    label="FastAPI Backend  (Python · REST · /api/v1)"; style="rounded,filled"; fillcolor="#F5FBF6"; color="#3C8D4F"; fontcolor="#1F5A2C";
+    gate [label="Request Pipeline\nJWT verification (user_id from token) · role check · rate limiter · validation", fillcolor="#D7EEDC", color="#3C8D4F", width=7];
+    auth    [label="AuthService\n\nPOST /auth/login\nGET /auth/me\nbcrypt · JWT issue", fillcolor="#EAF6EC", color="#3C8D4F"];
+    transit [label="TransitService\n\nGET /lines\nGET /lines/{id}", fillcolor="#EAF6EC", color="#3C8D4F"];
+    ingest  [label="EventService\n\nPOST /events\nvalidation · server timestamp", fillcolor="#EAF6EC", color="#3C8D4F"];
+    demand  [label="Demand Router\n\nGET /lines/{id}/demand", fillcolor="#EAF6EC", color="#3C8D4F"];
+    adminm  [label="Admin / Simulation\n\n/admin/*\nseed · scenarios", fillcolor="#EAF6EC", color="#3C8D4F"];
+    scoring [label="ScoringEngine\n+1 stop view ≥ 3 s\n+3 line tracking", fillcolor="#FFFFFF", color="#3C8D4F"];
+    cooldown[label="CooldownManager\natomic 900 s cooldown\nper (user, target)", fillcolor="#FFFFFF", color="#3C8D4F"];
+    baseline[label="BaselineEvaluator\n15-min score vs. slot_index baseline\nratio < 0.80 · 0.80–1.20 · > 1.20\nmissing / zero → insufficient", fillcolor="#FFFFFF", color="#3C8D4F"];
+    {rank=same; auth; transit; ingest; demand; adminm;}
+    {rank=same; scoring; cooldown; baseline;}
+  }
+
+  subgraph cluster_data {
+    label="Data Layer (local environment)"; style="rounded,filled"; fillcolor="#FFFBF2"; color="#C98A1B"; fontcolor="#7A5208";
+    pg    [label="PostgreSQL\n\nusers · bus_lines · bus_stops · line_stops\ninteraction_events · historical_baselines", shape=cylinder, fillcolor="#FFF1D6", color="#C98A1B"];
+    redis [label="Redis\n\ncooldown keys: SET NX EX 900\nrate-limit counters", shape=cylinder, fillcolor="#FFF1D6", color="#C98A1B"];
+    gen   [label="Synthetic Data Generator\npilot line 19K · baselines\n20 synthetic users", fillcolor="#F2ECF8", color="#7A5AA6"];
+    {rank=same; pg; redis; gen;}
+  }
+
+  commuter -> mobile;
+  tester -> panel;
+  mobile -> gate [label="  HTTP/JSON\n  Bearer JWT"];
+  panel  -> gate [label="  HTTP/JSON\n  Bearer JWT (admin)"];
+
+  gate -> auth; gate -> transit; gate -> ingest; gate -> demand; gate -> adminm;
+  ingest -> scoring;
+  ingest -> cooldown;
+  demand -> baseline;
+
+  auth -> pg [color="#C98A1B"];
+  transit -> pg [color="#C98A1B"];
+  ingest -> pg [label=" accepted\n events", color="#C98A1B"];
+  baseline -> pg [label=" scores +\n baselines", color="#C98A1B"];
+  cooldown -> redis [label=" atomic\n SET NX", color="#C98A1B"];
+  gate -> redis [style=dashed, label=" rate limit", color="#C98A1B", constraint=false];
+  adminm -> gen [style=dashed];
+  gen -> pg [label=" seed", color="#7A5AA6"];
+}
