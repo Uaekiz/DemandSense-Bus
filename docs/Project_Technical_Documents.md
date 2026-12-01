@@ -486,17 +486,350 @@ will display the category returned by the backend.
 
 ## 4. Software Test
 
+
 ### 4.1 Testing Strategy
-> **[Assigned to: Yusuf Büyüktaş]**  
-> Describe test levels and techniques: Unit Testing (scoring, thresholds, fallback), Integration/API Testing (auth, rate limits, Redis cooldown concurrency), System / End-to-End Testing (20-user synthetic simulation & mobile flow), and Manual Acceptance Verification.
+
+**Responsible Team Member:** Yusuf Büyüktaş
+**Testing Approach:** Risk-Based and Requirement-Driven Testing
+
+The DemandSense Bus project will follow a multi-level testing strategy to verify the correctness, reliability, security, and integration of its main components.
+
+Testing activities will be aligned with the functional requirements (FR), non-functional requirements (NFR), use cases (UC), and acceptance criteria (AC1–AC7).
+
+#### 4.1.1 Unit Testing
+
+Unit testing will verify individual functions and services independently from external dependencies.
+
+The primary testing targets are:
+
+- **Interaction Scoring:** Verify that stop views shorter than 3 seconds produce 0 points, views lasting at least 3 seconds produce +1 point, and direct line tracking produces +3 points.
+- **Cooldown Logic:** Verify duplicate suppression within 900 seconds and eligibility at the expiration boundary.
+- **Baseline Evaluation:** Verify the classification thresholds of 0.80 and 1.20.
+- **Missing Reference Handling:** Verify that missing or zero baseline values produce `INSUFFICIENT_DATA`.
+- **Input Validation:** Verify the handling of invalid event types and malformed values.
+
+Existing backend unit tests will be reused and extended where necessary.
+
+#### 4.1.2 Integration and API Testing
+
+Integration testing will verify communication between backend components, API endpoints, PostgreSQL, and Redis.
+
+The testing activities will include:
+
+- Authentication and JWT validation.
+- Authorized and unauthorized API access.
+- Interaction event validation and persistence.
+- Redis-based cooldown enforcement.
+- Concurrent duplicate event suppression.
+- Demand calculation using stored interaction and baseline data.
+- API error responses and rate limiting.
+
+External services may be replaced with test doubles in isolated tests. Database-backed integration tests will use a controlled test environment.
+
+#### 4.1.3 System and End-to-End Testing
+
+System testing will verify the behavior of the complete application.
+
+The main end-to-end scenario will include:
+
+1. An authenticated user signs in.
+2. The user browses pilot bus line `19K`.
+3. The user opens a bus stop detail screen.
+4. The application submits an interaction event.
+5. The backend processes the scoring and cooldown rules.
+6. The system calculates relative demand.
+7. The mobile application displays the resulting demand category.
+
+An additional simulation will use at least 20 distinct synthetic users to verify that controlled interaction activity can change the displayed demand category.
+
+End-to-end tests will be executed after the necessary backend APIs, mobile integration, and simulation components become available.
+
+#### 4.1.4 Security and Boundary Testing
+
+Security tests will verify:
+
+- Rejection of requests without valid authentication.
+- Prevention of unauthorized access to protected endpoints.
+- Enforcement of configured API rate limits.
+- Protection against repeated or concurrent score inflation.
+
+Boundary-value testing will focus on:
+
+- Stop-view durations of 2.9 and 3.0 seconds.
+- Cooldown durations of 899 and 900 seconds.
+- Demand ratios at and around 0.80 and 1.20.
+- Missing and zero historical baseline values.
+
+#### 4.1.5 Manual Acceptance Testing
+
+Manual acceptance testing will verify the primary user workflows and final demonstration requirements.
+
+The project team will inspect mobile navigation, demand indicators, important error states, and the protected administration/testing functionality.
+
+Acceptance testing will use the criteria defined in `Scope_and_Acceptance_Criteria.md`.
+
+#### 4.1.6 Test Execution and Reporting
+
+Test activities will follow these principles:
+
+- Each test case will have an identifier, expected result, and execution status.
+- Automated tests will be executed after relevant implementation changes.
+- Failed tests will be investigated and documented.
+- Confirmed defects will be tracked using GitHub Issues.
+- Corrected defects will be verified through regression testing.
+- Test cases will be mapped to requirements using the Requirements Traceability Matrix (RTM).
+
+Test execution statuses will be recorded as `Not Executed`, `Passed`, `Failed`, or `Blocked`.
+
+Planned tests will not be reported as passed until their execution results have been verified.
+
+
 
 ### 4.2 Testing Tools and Environment
-> **[Assigned to: Yusuf Büyüktaş]**  
-> List tools and local setup: `pytest`, `httpx` / FastAPI `TestClient`, Flutter test framework, local PostgreSQL & Redis instances, synthetic seed scripts.
+
+**Responsible Team Member:** Yusuf Büyüktaş
+
+The DemandSense Bus project uses a local testing environment to validate backend services, mobile functionality, database operations, and interaction-based demand estimation.
+
+#### 4.2.1 Testing Tools
+
+| Tool / Technology | Version / Configuration | Purpose |
+|---|---|---|
+| Python | 3.11 or newer | Backend testing environment |
+| pytest | 8.3.4 | Automated backend unit and integration tests |
+| FastAPI | 0.115.6 | REST API implementation |
+| FastAPI TestClient | FastAPI / Starlette | HTTP endpoint testing |
+| HTTPX | 0.28.1 | HTTP client and API testing |
+| PostgreSQL | 16-alpine | Persistent test data storage |
+| Redis | 7-alpine | Cooldown and rate-limiting tests |
+| SQLAlchemy | 2.0.36 | Database models and ORM operations |
+| Alembic | 1.14.0 | Database schema migrations |
+| Flutter | Project SDK configuration | Mobile application testing |
+| flutter_test | Flutter SDK | Automated Flutter widget tests |
+| Docker Compose | Local configuration | PostgreSQL and Redis container management |
+| GitHub Issues | Project repository | Defect tracking and test-related task management |
+
+These configurations are based on the project's backend dependencies, Flutter configuration, and Docker Compose services.
+
+#### 4.2.2 Local Testing Environment
+
+The project supports local development and testing on Windows.
+
+The backend runs as a Python/FastAPI application. PostgreSQL and Redis are provided through Docker containers.
+
+The local infrastructure uses the following ports:
+
+| Service | Port |
+|---|---|
+| FastAPI | 8000 |
+| PostgreSQL | 5432 |
+| Redis | 6379 |
+
+The database connection is configured through the `DATABASE_URL` environment variable.
+
+The Redis connection is configured through `REDIS_URL`.
+
+Authentication settings and other environment-specific values are stored in a local `.env` file.
+
+Real credentials and secret keys must not be committed to the Git repository.
+
+#### 4.2.3 Backend Test Execution
+
+Backend automated tests are stored in the `backend/tests/` directory.
+
+They can be executed from the backend directory using:
+
+```bash
+python -m pytest
+```
+
+Existing test modules cover scoring, cooldown, baseline comparison, transit functionality, health checks, and error handling.
+
+The test suite uses pytest fixtures and dependency overrides.
+
+Some tests replace PostgreSQL and Redis dependencies with test doubles, allowing isolated tests to run without Docker.
+
+Tests using these replacements do not, by themselves, verify real PostgreSQL or Redis integration.
+
+#### 4.2.4 Database and Redis Integration Environment
+
+Integration testing with real infrastructure will use PostgreSQL and Redis containers managed by Docker Compose.
+
+The required services can be started from the repository root:
+
+```bash
+docker compose up -d
+```
+
+The test environment will use the project's SQLAlchemy models, Alembic migrations, and seed scripts.
+
+Synthetic users and interaction events will be used to test database persistence, cooldown enforcement, and demand calculations.
+
+Integration tests must use controlled test data and must not unintentionally modify shared development data.
+
+#### 4.2.5 Mobile Testing Environment
+
+The Flutter application will be tested using the Flutter testing framework.
+
+Automated Flutter tests can be executed from the `mobile/` directory:
+
+```bash
+flutter test
+```
+
+Widget tests will validate important user interface components and interaction states.
+
+After backend integration, application workflows will also be validated using a supported emulator or physical test device.
+
+#### 4.2.6 Test Data and Reproducibility
+
+Testing will use synthetic and repeatable datasets.
+
+The synthetic data generator will support at least 20 distinct simulated users.
+
+Test scenarios will include:
+
+- Valid and invalid stop-view durations.
+- Direct line tracking interactions.
+- Repeated interactions within the cooldown period.
+- Cooldown expiration boundary conditions.
+- Different historical baseline values.
+- All supported demand classifications.
+
+Where applicable, deterministic seeds and predefined test inputs will be used to make results reproducible.
+
+Test results will be recorded with their execution status and relevant evidence.
+
+#### 4.2.7 Test Environment Limitations
+
+The project does not require access to production municipal systems.
+
+The local environment cannot establish real-world passenger occupancy accuracy.
+
+Automated tests using mocked dependencies must be distinguished from tests executed against real infrastructure.
+
+Full end-to-end verification depends on completion of the authentication, event ingestion, demand API, mobile integration, and simulation components.
+
+
 
 ### 4.3 Scope of Testing Activity
-> **[Assigned to: Yusuf Büyüktaş]**  
-> Explicitly list what **will be tested** (AC1–AC7: auth, scoring rules, 900s cooldown, concurrency, 0.80/1.20 boundaries, missing/zero baseline, 20-user category transition, rate limits) and what **will not be tested** (live municipal APIs, physical sensors, city-wide load testing, real-world occupancy ground truth).
+
+**Responsible Team Member:** Yusuf Büyüktaş
+
+The testing scope of DemandSense Bus is defined according to the Project Charter, Project Plan, Software Requirements Specification (SRS), and acceptance criteria AC1–AC7.
+
+The main objective is to verify that the prototype correctly processes authenticated user interactions, enforces scoring and cooldown rules, calculates relative demand, and supports repeatable synthetic simulations.
+
+Testing will focus on functional correctness, integration reliability, security, and acceptance requirements.
+
+#### 4.3.1 Features Included in Testing
+
+The following components and functionalities are included in the testing scope.
+
+| Test Area | Features to Be Tested | Related Acceptance Criteria |
+|---|---|---|
+| Authentication | Valid login, invalid credentials, JWT validation, unauthorized access | AC1, AC6 |
+| Bus Lines and Stops | Pilot line listing, stop details, valid and invalid line IDs | AC1 |
+| Interaction Scoring | Stop-view duration threshold and direct line tracking weights | AC2 |
+| Cooldown Mechanism | Duplicate suppression, expiration boundaries, concurrent requests | AC3 |
+| Synthetic Simulation | Reproducible interaction scenarios with at least 20 distinct users | AC4 |
+| Demand Classification | Quieter, Normal, Busier, and insufficient reference data | AC5 |
+| API Security | Protected endpoints, role-based access, request rate limiting | AC6 |
+| Mobile Integration | Sign-in, browsing, interaction submission, demand display | AC1 |
+| Local Installation | Dependency installation, service startup, migrations, seed data | AC7 |
+| Final Demonstration | End-to-end workflow and recorded acceptance evidence | AC7 |
+
+#### 4.3.2 Boundary and Exceptional Conditions
+
+Special attention will be given to boundary values and exceptional scenarios.
+
+**Interaction Scoring**
+- Stop view lasting 2.9 seconds: 0 points.
+- Stop view lasting 3.0 seconds: +1 point.
+- Direct line tracking: +3 points.
+- Invalid event type or negative dwell time: validation failure.
+
+**Cooldown Enforcement**
+- Repeated interaction before 900 seconds: suppressed.
+- Repeated interaction at exactly 900 seconds: eligible.
+- Concurrent duplicate requests: only one eligible interaction is accepted for the same cooldown target.
+
+**Demand Classification**
+- Ratio below 0.80: QUIETER.
+- Ratio exactly 0.80: NORMAL.
+- Ratio exactly 1.20: NORMAL.
+- Ratio above 1.20: BUSIER.
+- Missing or zero baseline: INSUFFICIENT_DATA.
+
+**Security and API Errors**
+- Missing or invalid JWT: unauthorized response.
+- Insufficient permissions: forbidden response.
+- Invalid request data: validation error.
+- Exceeded configured rate limit: rate-limit response.
+- Unavailable Redis cooldown service: safe failure without accepting an unprotected scoring event.
+
+#### 4.3.3 Synthetic Data Testing
+
+The synthetic data generator will provide controlled and reproducible scenarios.
+
+Testing will verify that:
+
+1. At least 20 distinct simulated users are generated.
+2. Generated interactions follow the defined event schema.
+3. Valid interaction scores are calculated correctly.
+4. Repeated interactions do not artificially increase demand.
+5. Historical reference values can be used for demand comparison.
+6. Different interaction scenarios produce the expected demand categories.
+7. Repeating a scenario with the same configuration produces consistent expected results.
+
+The synthetic data must remain distinguishable from real passenger activity.
+
+#### 4.3.4 Features Excluded from Testing
+
+The following activities are outside the scope of the prototype and will not be tested:
+
+| Excluded Area | Reason |
+|---|---|
+| Live Municipal API Integration | The prototype does not integrate with production transportation systems. |
+| Physical Bus Sensors | No onboard hardware or passenger counting sensors are included. |
+| Actual Passenger Occupancy Accuracy | Ground-truth occupancy measurements are unavailable. |
+| City-Wide Load Testing | The system is limited to a small pilot environment. |
+| Large-Scale Field Studies | Representative real-world user samples are outside the project scope. |
+| Production Availability Testing | The project does not guarantee production uptime or service-level objectives. |
+| Alternative Route Recommendations | Route recommendation functionality is excluded. |
+| Sensor and App Data Fusion | Combining physical sensor measurements with application interactions is excluded. |
+
+These exclusions are consistent with the project's approved scope boundaries and do not represent missing acceptance requirements.
+
+#### 4.3.5 Test Dependencies and Limitations
+
+Some testing activities depend on the completion and integration of other project components.
+
+- Authentication testing requires the authentication API.
+- Interaction integration testing requires the event ingestion API.
+- Full demand testing requires the demand API and historical baseline integration.
+- End-to-end testing requires the mobile application to communicate with the real backend.
+- Simulation testing requires the synthetic data generator and compatible data models.
+- Administration workflows require the protected test panel.
+
+Unit tests may be executed independently using mocks or test doubles.
+
+However, successful unit tests do not automatically prove that the complete application works correctly.
+
+#### 4.3.6 Scope Completion Criteria
+
+Testing activities will be considered complete when:
+
+- Planned acceptance tests have been executed.
+- Actual results have been compared with expected results.
+- Blocking defects have been corrected and verified.
+- Relevant regression tests have passed.
+- Test evidence has been recorded.
+- The Requirements Traceability Matrix reflects the verified test statuses.
+- Remaining limitations have been documented.
+
+**Current Status:** Testing scope defined. Full system-level execution is pending completion of the required integration components.
+
 
 ### 4.4 Defect Reporting and Tracking Strategy
 > **[Assigned to: Muhammet Ali Damgacı]**  
@@ -519,25 +852,383 @@ will display the category returned by the backend.
 | UT-08 | Ratio above the upper threshold | Current score `13`, baseline `10` | Ratio `1.30`, category `BUSIER`. | FR-16 / UC-05 / AC5 | Not Executed |
 | UT-09 | Missing or zero baseline | Current score `4`. Test with a missing baseline and with baseline `0`. | Both inputs return `INSUFFICIENT_DATA` with `ratio=null`. | FR-17 / UC-05 / AC5 | Not Executed |
 
+
 #### 4.5.2 System-Level Test Scenarios
-> **[Assigned to: Yusuf Büyüktaş]**  
-> Include table covering: `ST-01` (E2E sign-in -> browse `19K` -> view stop -> demand indicator), `ST-02` (20 distinct synthetic users shifting demand category), `ST-03` (concurrent duplicate event suppression), `ST-04` (unauthorized token rejection & rate limit enforcement), `ST-05` (clean local setup rehearsal).
+
+**Responsible Team Member:** Yusuf Büyüktaş
+
+System-level testing will verify that the integrated DemandSense Bus application satisfies its functional requirements and acceptance criteria.
+
+The following scenarios cover complete user workflows, synthetic simulations, cooldown protection, security, and installation.
+
+All test cases are initially marked as `Not Executed`. Results will be updated after actual execution.
+
+##### ST-01 — End-to-End Passenger Workflow
+
+**Objective:** Verify the complete passenger workflow from authentication to demand visualization.
+
+**Preconditions:**
+- The mobile application and backend are running.
+- The PostgreSQL database contains pilot line `19K` and its stops.
+- A valid passenger account is available.
+- Authentication, event ingestion, and demand APIs are operational.
+
+**Test Steps:**
+1. Open the Flutter mobile application.
+2. Sign in using valid passenger credentials.
+3. Browse the available pilot bus lines.
+4. Select line `19K`.
+5. Open stop `101` (Mühendislik Fakültesi Durağı).
+6. View the stop for at least 3 seconds.
+7. Leave the stop screen to submit the interaction.
+8. Request the relative demand information.
+9. Verify the demand indicator displayed by the application.
+
+**Expected Results:**
+- Authentication succeeds.
+- The correct line and stop information is displayed.
+- The interaction is submitted and processed according to scoring and cooldown rules.
+- The backend returns the correct demand category based on current activity and historical baseline.
+- The mobile application displays the returned category and relevant information.
+
+**Traceability:** AC1, AC2, FR-01, FR-04, FR-05, FR-07, FR-10, FR-18, UC-01, UC-02, UC-03, UC-05
+
+**Status:** Not Executed
+
+---
+
+##### ST-02 — Twenty-User Synthetic Demand Simulation
+
+**Objective:** Verify that synthetic interaction activity can change the relative demand classification.
+
+**Preconditions:**
+- The synthetic data generator is available.
+- At least 20 distinct simulated users exist.
+- A controlled test dataset is prepared.
+- The selected pilot line has a predefined historical baseline.
+- Existing activity and cooldown state are isolated or reset for the scenario.
+
+**Test Steps:**
+1. Configure historical baseline score `10` for line `19K` and the relevant time slot.
+2. Start with a current activity score of `0`.
+3. Verify the initial demand category.
+4. Generate 20 distinct synthetic users.
+5. Generate one eligible stop-view interaction for each user, targeting line `19K`, stop `101`, with dwell time of at least 3 seconds.
+6. Process all events within the same rolling 15-minute window.
+7. Calculate the updated current activity score.
+8. Compare the resulting demand category with the initial category.
+9. Record the seed, generated events, scores, and comparison results.
+
+**Expected Results:**
+- All 20 simulated users have distinct identities.
+- Each valid interaction contributes +1 point.
+- The resulting current score is `20`.
+- With baseline `10`, the demand ratio becomes `2.0`.
+- The demand category changes from `QUIETER` to `BUSIER`.
+- Repeating the scenario with the same initial conditions produces the same expected results.
+
+**Traceability:** AC2, AC4, AC5, FR-10, FR-14, FR-16, FR-19, UC-03, UC-05
+
+**Status:** Not Executed
+
+---
+
+##### ST-03 — Concurrent Duplicate Interaction Suppression
+
+**Objective:** Verify that concurrent duplicate interactions cannot bypass the cooldown mechanism.
+
+**Preconditions:**
+- The interaction ingestion API is operational.
+- Redis is available.
+- A valid authenticated user exists.
+- No cooldown key currently exists for the selected user and target.
+
+**Test Steps:**
+1. Select a test user and stop `101` on line `19K`.
+2. Prepare multiple identical eligible stop-view requests.
+3. Submit the requests concurrently using the same authenticated identity.
+4. Collect all API responses.
+5. Inspect accepted interaction records and awarded points.
+6. Verify the cooldown state in Redis.
+
+**Expected Results:**
+- Exactly one eligible interaction is accepted.
+- Duplicate requests are suppressed by the cooldown mechanism.
+- The total awarded score for the duplicate request group is +1.
+- The cooldown remains active for the configured 900-second period.
+- Concurrent requests do not cause score inflation.
+
+**Traceability:** AC3, FR-12, FR-13, NFR-04, UC-03
+
+**Status:** Not Executed
+
+---
+
+##### ST-04 — Authentication and API Security
+
+**Objective:** Verify that protected endpoints reject unauthorized requests and enforce configured rate limits.
+
+**Preconditions:**
+- Authentication and protected API endpoints are operational.
+- A test account and valid JWT are available.
+- Rate limiting is configured for the test environment.
+
+**Test Steps:**
+1. Send a request to a protected endpoint without a JWT.
+2. Repeat the request with an invalid JWT.
+3. Send a request using a valid JWT.
+4. Attempt to access an administrator-only endpoint using a standard user account.
+5. Send requests exceeding the configured API rate limit.
+6. Inspect the HTTP responses and error messages.
+
+**Expected Results:**
+- Missing or invalid authentication produces HTTP `401`.
+- Valid authentication permits authorized operations.
+- Insufficient permissions produce HTTP `403`.
+- Exceeding the configured rate limit produces HTTP `429`.
+- Error responses follow the documented API contract.
+
+**Traceability:** AC6, FR-01–FR-03, NFR-01, NFR-02, UC-01
+
+**Status:** Not Executed
+
+---
+
+##### ST-05 — Clean Local Installation and Setup
+
+**Objective:** Verify that the project can be installed and started using documented instructions.
+
+**Preconditions:**
+- A clean, isolated local test environment is available.
+- Required software and dependencies can be installed.
+- The repository contains the necessary configuration templates and setup instructions.
+
+**Test Steps:**
+1. Clone the DemandSense Bus repository.
+2. Configure the local environment variables.
+3. Start PostgreSQL and Redis using Docker Compose.
+4. Install backend Python dependencies.
+5. Apply database migrations.
+6. Execute the pilot data seed script.
+7. Start the FastAPI backend.
+8. Verify the health endpoint.
+9. Execute available automated backend tests.
+10. Start the Flutter application and perform the documented smoke checks.
+
+**Expected Results:**
+- Required services start without blocking errors.
+- Database migrations complete successfully.
+- Pilot data is inserted correctly.
+- The FastAPI health endpoint responds successfully.
+- Automated tests complete with recorded results.
+- The application can be started according to the installation documentation.
+- Any limitations or missing dependencies are documented.
+
+**Traceability:** AC7, NFR-07
+
+**Status:** Not Executed
+
+---
+
+##### System Test Execution Summary
+
+| Test ID | Test Scenario | Acceptance Criteria | Status |
+|---|---|---|---|
+| ST-01 | End-to-End Passenger Workflow | AC1 | Not Executed |
+| ST-02 | Twenty-User Synthetic Demand Simulation | AC2, AC4, AC5 | Not Executed |
+| ST-03 | Concurrent Duplicate Interaction Suppression | AC3 | Not Executed |
+| ST-04 | Authentication and API Security | AC6 | Not Executed |
+| ST-05 | Clean Local Installation and Setup | AC7 | Not Executed |
+
+**Execution Note:** These scenarios define the planned system-level tests. Actual execution results, failures, and supporting evidence will be recorded after the relevant implementation and integration work has been completed.
+
+
 
 ### 4.6 Requirements and Test Traceability Matrix (RTM)
-> **[Assigned to: Yusuf Büyüktaş]**  
-> Map each `FR` / `NFR` / `AC` to its Use Case(s) and Test Case(s), and maintain execution status (`Not Executed`, `Passed`, `Failed`, `Blocked`):
 
-| Req ID | Related AC | Use Case(s) | Test Case ID(s) | Status |
+**Responsible Team Member:** Yusuf Büyüktaş
+
+The Requirements Traceability Matrix (RTM) establishes a relationship between software requirements, use cases, acceptance criteria, and verification activities.
+
+The matrix covers all functional requirements (FR-01 to FR-20) and non-functional requirements (NFR-01 to NFR-08).
+
+Test identifiers refer to the test scenarios defined in Section 4.5. Requirements without sufficient test coverage are explicitly identified.
+
+
+#### 4.6.1 Functional Requirements Traceability
+
+| Requirement | Related AC | Use Case | Test Case(s) | Coverage | Execution Status |
+|---|---|---|---|---|---|
+| FR-01 User Sign-In | AC1, AC6 | UC-01 | ST-01, ST-04 | Covered | Not Executed |
+| FR-02 Session Validation | AC6 | UC-01 | ST-01, ST-04 | Covered | Not Executed |
+| FR-03 Unauthorized Rejection | AC6 | UC-01 | ST-04 | Covered | Not Executed |
+| FR-04 List Pilot Bus Lines | AC1 | UC-02 | ST-01 | Covered | Not Executed |
+| FR-05 View Line and Stop Details | AC1 | UC-02 | ST-01 | Covered | Not Executed |
+| FR-06 UI State Handling | AC1 | UC-02 | TBD | Gap | Not Executed |
+| FR-07 Stop View Dwell Measurement | AC2 | UC-03 | ST-01, UT-01, UT-02 | Partial | Not Executed |
+| FR-08 Direct Line Tracking Event | AC2 | UC-04 | UT-03 | Partial | Not Executed |
+| FR-09 Server Validation and Timestamping | AC2 | UC-03, UC-04 | ST-01 | Partial | Not Executed |
+| FR-10 Weighted Scoring Rules | AC2 | UC-03, UC-04 | UT-01, UT-02, UT-03 | Covered | Not Executed |
+| FR-11 Shared-Stop Attribution | AC2 | UC-03 | TBD | Gap | Not Executed |
+| FR-12 Atomic Cooldown | AC3 | UC-03, UC-04 | UT-04, UT-05, ST-03 | Covered | Not Executed |
+| FR-13 Cooldown Expiry and Concurrency | AC3 | UC-03, UC-04 | UT-04, UT-05, ST-03 | Covered | Not Executed |
+| FR-14 Rolling Window Aggregation | AC5 | UC-05 | ST-02 | Partial | Not Executed |
+| FR-15 Historical Baseline Lookup | AC5 | UC-05 | ST-01, ST-02 | Partial | Not Executed |
+| FR-16 Relative Demand Classification | AC5 | UC-05 | UT-06, UT-07, UT-08, ST-02 | Covered | Not Executed |
+| FR-17 Missing or Zero Baseline | AC5 | UC-05 | UT-09 | Covered | Not Executed |
+| FR-18 Display Relative Demand | AC1, AC5 | UC-05 | ST-01 | Covered | Not Executed |
+| FR-19 Synthetic Users and Seeding | AC4 | UC-06 | ST-02 | Covered | Not Executed |
+| FR-20 Protected Admin/Test Panel | AC4, AC6 | UC-06 | ST-02, ST-04 | Partial | Not Executed |
+
+#### 4.6.2 Non-Functional Requirements Traceability
+
+| Requirement | Related AC | Test Case(s) | Coverage | Execution Status |
 |---|---|---|---|---|
-| FR-01, FR-02, FR-03 | AC1, AC6 | UC-01 | ST-01, ST-04 | Not Executed |
-| FR-04, FR-05, FR-06 | AC1 | UC-02 | ST-01 | Not Executed |
-| FR-07, FR-08, FR-09, FR-10, FR-11 | AC2 | UC-03, UC-04 | UT-01, UT-02, UT-03 | Not Executed |
-| FR-12, FR-13, NFR-04 | AC3 | UC-03, UC-04 | UT-04, UT-05, ST-03 | Not Executed |
-| FR-14, FR-15, FR-16, FR-17, FR-18 | AC5 | UC-05 | UT-06, UT-07, UT-08, UT-09 | Not Executed |
-| FR-19, FR-20 | AC4 | UC-06 | ST-02 | Not Executed |
-| NFR-01, NFR-02 | AC6 | UC-01 | ST-04 | Not Executed |
-| NFR-07 | AC7 | All | ST-05 | Not Executed |
+| NFR-01 Password and Token Security | AC6 | ST-04 | Partial | Not Executed |
+| NFR-02 API Rate Limiting | AC6 | ST-04 | Covered | Not Executed |
+| NFR-03 Data Minimization and Privacy | AC6 | TBD | Gap | Not Executed |
+| NFR-04 Redis Atomicity | AC3 | ST-03 | Covered | Not Executed |
+| NFR-05 Safe Failure when Redis is Unavailable | AC3 | TBD | Gap | Not Executed |
+| NFR-06 API Performance | AC1 | TBD | Gap | Not Executed |
+| NFR-07 Reproducibility and Maintainability | AC7 | ST-05 | Covered | Not Executed |
+| NFR-08 Demand Indicator Clarity | AC1 | ST-01 | Partial | Not Executed |
+
+
+#### 4.6.3 Coverage Definitions
+
+- **Covered:** The documented test cases explicitly verify the requirement.
+- **Partial:** Existing tests verify only part of the requirement.
+- **Gap:** No sufficient test case has been defined.
+
+Coverage represents the completeness of test specifications, not successful test execution.
+
+#### 4.6.4 Identified Test Coverage Gaps
+
+The following areas require additional test cases or extensions to existing scenarios:
+
+| Area | Missing Verification |
+|---|---|
+| UI State Handling | Loading, empty, and network-error states |
+| Dwell Measurement | Client-side timer accuracy and background behavior |
+| Direct Tracking | Actual mobile-to-backend event submission |
+| Event Validation | Server-generated timestamps and invalid payload handling |
+| Shared Stops | Correct attribution when one stop belongs to multiple lines |
+| Rolling Window | Events entering and leaving the 15-minute window |
+| Baseline Lookup | Retrieval of the matching historical baseline from PostgreSQL |
+| Admin Panel | Authorized scenario execution through the protected interface |
+| Password and Token Security | Password hash storage and token expiration |
+| Data Privacy | Verification of stored user attributes and excluded sensitive data |
+| Redis Failure | Safe rejection when cooldown infrastructure is unavailable |
+| API Performance | Average response time under 20-user synthetic load |
+| Indicator Clarity | Explicit display of the relative-demand disclaimer |
+
+These gaps must be addressed before claiming complete requirements coverage.
+
+#### 4.6.5 Test Execution Status
+
+The following statuses will be used for test execution:
+
+- `Not Executed`: The test has not been executed or its result has not been verified.
+- `Passed`: The actual result matches the expected result.
+- `Failed`: The actual result differs from the expected result.
+- `Blocked`: The test cannot be executed because a dependency is unavailable.
+
+All ST-01 through ST-05 scenarios are currently marked `Not Executed` in this document.
+
+The execution status of unit tests must be reconciled with actual automated test reports before the final submission.
+
+The RTM will be updated as additional test cases are defined and execution evidence becomes available.
+
+**Current Status:** Initial traceability mapping completed. Partial coverage and missing test cases have been identified. Full verification remains pending.
+
+
 
 ### 4.7 Test Results (Optional / As Available)
-> **[Assigned to: Yusuf Büyüktaş]**  
-> Summarize executed test counts (passed / failed / coverage) once implementation tests run; note as *"Pending implementation execution"* in the Dec 1 draft if code tests are not yet executed.
+
+**Responsible Team Member:** Yusuf Büyüktaş
+
+**Report Date:** December 1, 2026
+
+**Report Status:** Preliminary – Execution Evidence Pending
+
+#### 4.7.1 Test Execution Overview
+
+The DemandSense Bus repository contains automated backend tests covering scoring, cooldown, historical baseline evaluation, transit functionality, health checks, and error handling.
+
+The Flutter project also contains automated tests.
+
+However, the test suites have not yet been executed and independently verified as part of this test report.
+
+Therefore, no unverified pass counts, failure counts, or code coverage percentages are reported.
+
+#### 4.7.2 Automated Test Execution Status
+
+| Test Suite | Framework | Current Reporting Status |
+|---|---|---|
+| Backend Unit Tests | pytest | Pending verification |
+| Backend API Tests | pytest / FastAPI TestClient | Pending verification |
+| Database Integration Tests | PostgreSQL / SQLAlchemy | Pending execution |
+| Redis Integration Tests | Redis | Pending execution |
+| Flutter Automated Tests | flutter_test | Pending verification |
+| System-Level Tests | Manual / Automated | Not Executed |
+| Synthetic Simulation Tests | Python / pytest | Not Executed |
+
+Existing repository tests will be executed and their results recorded before final validation.
+
+#### 4.7.3 System Test Results
+
+| Test ID | Scenario | Status |
+|---|---|---|
+| ST-01 | End-to-End Passenger Workflow | Not Executed |
+| ST-02 | Twenty-User Synthetic Demand Simulation | Not Executed |
+| ST-03 | Concurrent Duplicate Interaction Suppression | Not Executed |
+| ST-04 | Authentication and API Security | Not Executed |
+| ST-05 | Clean Local Installation and Setup | Not Executed |
+
+These statuses describe the execution of the specific system scenarios defined in Section 4.5.2.
+
+#### 4.7.4 Test Evidence Collection
+
+After test execution, the following evidence will be recorded:
+
+- Test execution date and environment.
+- Test commands and configurations.
+- Total number of executed tests.
+- Number of passed, failed, and skipped tests.
+- Failure details and related GitHub Issues.
+- Relevant logs or screenshots.
+- Code coverage reports, if generated.
+- Results of synthetic demand simulations.
+
+Automated backend tests will be executed using:
+
+`python -m pytest`
+
+Flutter tests will be executed using:
+
+`flutter test`
+
+The results must be captured from actual execution logs.
+
+#### 4.7.5 Known Testing Limitations
+
+At the time of this preliminary report:
+
+- Full end-to-end testing depends on completion of the required integration components.
+- Synthetic simulation results have not yet been verified.
+- Real database and Redis integration must be distinguished from tests using mocked dependencies.
+- No verified code coverage percentage is available for this report.
+- Real-world passenger occupancy accuracy is outside the project scope.
+
+#### 4.7.6 Final Test Report Requirements
+
+Before final validation, this section will be updated with:
+
+1. Actual automated test execution results.
+2. Verified system-level test statuses.
+3. Synthetic simulation results involving at least 20 distinct users.
+4. Defect references and regression test results.
+5. Available coverage measurements.
+6. Remaining limitations and unresolved issues.
+
+**Current Conclusion:** The initial test documentation has been prepared. Test execution evidence and final verification results remain pending.
