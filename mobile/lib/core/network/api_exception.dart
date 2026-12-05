@@ -69,6 +69,9 @@ class ApiException implements Exception {
       case 'NETWORK_ERROR':
         return 'Bağlantı kurulamadı. İnternet bağlantınızı kontrol edin.';
 
+      case 'INVALID_RESPONSE':
+        return 'Sunucudan geçersiz bir yanıt alındı.';
+
       case 'REQUEST_TIMEOUT':
         return 'İstek zaman aşımına uğradı. Lütfen tekrar deneyin.';
 
