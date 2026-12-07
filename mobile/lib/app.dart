@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/config/app_constants.dart';
 import 'core/network/api_exception.dart';
 import 'core/theme/app_theme.dart';
+import 'core/dwell_timer.dart';
 
 import 'models/bus_line.dart';
 import 'models/bus_stop.dart';
@@ -22,10 +23,13 @@ class DemandSenseApp extends StatefulWidget {
 
   final bool isMockMode;
 
+  final DwellTimer Function()? dwellTimerFactory;
+
   const DemandSenseApp({
     super.key,
     required this.services,
     this.isMockMode = false,
+    this.dwellTimerFactory,
   });
 
   @override
@@ -108,6 +112,7 @@ class _DemandSenseAppState extends State<DemandSenseApp> {
           line: line,
           stop: stop,
           demandService: widget.services.demand,
+          dwellTimer: widget.dwellTimerFactory?.call(),
           onViewCompleted: (event) {
             completedEvent ??= event;
           },

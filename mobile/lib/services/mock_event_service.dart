@@ -32,14 +32,20 @@ class MockEventService implements EventService {
       );
     }
 
-    final existingCooldown = store.getCooldownUntil(
+    final points = store.getAwardablePoints(
       userId: user.id,
       event: event,
       timestamp: now,
     );
 
-    if (existingCooldown != null) {
-      final remaining = existingCooldown.difference(now);
+    if (points == 0) {
+      final cooldownUntil = store.getCooldownUntil(
+        userId: user.id,
+        event: event,
+        timestamp: now,
+      )!;
+
+      final remaining = cooldownUntil.difference(now);
 
       final retryAfterSeconds =
           (remaining.inMicroseconds / Duration.microsecondsPerSecond).ceil();
@@ -52,8 +58,6 @@ class MockEventService implements EventService {
         retryAfterSeconds: retryAfterSeconds,
       );
     }
-
-    final points = event.eventType == EventType.stopView ? 1 : 3;
 
     final cooldownUntil = store.acceptEvent(
       userId: user.id,

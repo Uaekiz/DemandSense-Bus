@@ -161,4 +161,73 @@ void main() {
     expect(after.ratio, 0.0);
     expect(after.category, DemandCategory.quieter);
   });
+
+  test('Browsing all pilot stops adds only one demand point', () async {
+    final store = createStore(7);
+
+    final demandService = createDemandService(store);
+    final eventService = createEventService(store);
+
+    for (final stopId in [100, 101, 102, 103, 104]) {
+      await eventService.submitEvent(
+        InteractionEvent.stopView(lineId: 1, stopId: stopId, dwellSeconds: 4.0),
+      );
+    }
+
+    final result = await demandService.getDemand(1);
+
+    expect(result.currentScore, 8);
+    expect(result.ratio, 0.8);
+    expect(result.category, DemandCategory.normal);
+  });
+
+  test('Tracking adds only the remaining contribution delta', () async {
+    final store = createStore(10);
+
+    final demandService = createDemandService(store);
+    final eventService = createEventService(store);
+
+    await eventService.submitEvent(
+      InteractionEvent.stopView(lineId: 1, stopId: 101, dwellSeconds: 4.0),
+    );
+
+    final afterStop = await demandService.getDemand(1);
+
+    expect(afterStop.currentScore, 11);
+    expect(afterStop.category, DemandCategory.normal);
+
+    final tracking = await eventService.submitEvent(
+      InteractionEvent.lineTracking(lineId: 1),
+    );
+
+    final afterTracking = await demandService.getDemand(1);
+
+    expect(tracking.points, 2);
+    expect(afterTracking.currentScore, 13);
+    expect(afterTracking.ratio, 1.3);
+    expect(afterTracking.category, DemandCategory.busier);
+  });
+
+  test('Repeated mixed interactions cannot inflate demand after cap', () async {
+    final store = createStore(7);
+
+    final demandService = createDemandService(store);
+    final eventService = createEventService(store);
+
+    await eventService.submitEvent(InteractionEvent.lineTracking(lineId: 1));
+
+    for (final stopId in [100, 101, 102, 103, 104]) {
+      await eventService.submitEvent(
+        InteractionEvent.stopView(lineId: 1, stopId: stopId, dwellSeconds: 5.0),
+      );
+    }
+
+    await eventService.submitEvent(InteractionEvent.lineTracking(lineId: 1));
+
+    final result = await demandService.getDemand(1);
+
+    expect(result.currentScore, 10);
+    expect(result.ratio, 1.0);
+    expect(result.category, DemandCategory.normal);
+  });
 }
