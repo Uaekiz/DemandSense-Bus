@@ -75,6 +75,10 @@ class ApiException implements Exception {
       case 'REQUEST_TIMEOUT':
         return 'İstek zaman aşımına uğradı. Lütfen tekrar deneyin.';
 
+      case 'TOKEN_STORAGE_ERROR':
+        return 'Güvenli oturum depolamasında bir sorun oluştu. '
+            'Lütfen tekrar deneyin.';
+
       case 'REQUEST_CANCELLED':
         return 'İşlem iptal edildi.';
 

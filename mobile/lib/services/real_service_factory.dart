@@ -29,7 +29,10 @@ class RealServiceFactory {
       transit: RealTransitService(apiClient: client, authService: authService),
       events: RealEventService(apiClient: client, authService: authService),
       demand: RealDemandService(apiClient: client, authService: authService),
-      onDispose: client.close,
+      onDispose: () {
+        authService.dispose();
+        client.close();
+      },
     );
   }
 }
