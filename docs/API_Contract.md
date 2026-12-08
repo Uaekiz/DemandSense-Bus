@@ -1,10 +1,10 @@
-# DemandSense Bus — API Contract (v0.3 — Core Approved)
+# DemandSense Bus — API Contract (v0.4 — Line-Based Scoring & Cooldown Approved)
 
-**Status:** Core contract reviewed and approved by Ahmet Hilmi Güler (#3) — initial draft by Ali Caner Sezer (#4, #7, #10). Only item #4 (rate limit) remains `[OPEN]` in Section 7.
-**Date:** 2026-11-30
+**Status:** Updated and approved by Ahmet Hilmi Güler (#3 / Change Request) — initial draft by Ali Caner Sezer (#4, #7, #10). Only item #4 (rate limit) remains `[OPEN]` in Section 7.
+**Date:** 2026-12-06
 **Consumers:** Flutter mobile app (Faruk, #13), Admin/Test panel (Muhammet Ali, #12), Synthetic data/tests (Yusuf, #11 #14)
 
-> Core endpoint paths, pilot IDs, cooldown key formats, response payloads and status codes are approved for implementation. Remaining open item is tracked in Section 7.
+> Core endpoint paths, pilot IDs, line-based scoring/cooldown rules, response payloads and status codes are approved for implementation. Remaining open item is tracked in Section 7.
 > Until the backend runs, the mobile app can use these exact JSON bodies as mock data.
 
 ---
@@ -17,7 +17,7 @@
 | Base URL (Android emulator) | `http://10.0.2.2:8000/api/v1` (emulator cannot reach `localhost` of the host) |
 | Format | JSON, UTF-8, `Content-Type: application/json` |
 | Authentication | `Authorization: Bearer <access_token>` on every endpoint except `POST /auth/login` |
-| Timestamps | ISO 8601, UTC, e.g. `2026-11-29T12:30:00Z` |
+| Timestamps | ISO 8601, UTC, e.g. `2026-12-06T12:30:00Z` |
 | IDs | Integers |
 | User identity | Always derived from the JWT on the server. Clients never send `user_id` (FR-02) |
 
@@ -183,7 +183,7 @@ Pilot data IDs (finalized — every team member must use these exact values):
 | `stop_id` | int | Required for `STOP_VIEW` and must belong to `line_id`; omitted for `LINE_TRACKING` |
 | `dwell_seconds` | number | Required for `STOP_VIEW`, `>= 0`, measured by the app; omitted for `LINE_TRACKING` |
 
-The client **does not** send a timestamp or user ID. The server sets `server_timestamp` and takes the user from the JWT (FR-09, FR-02).
+The client **does not** send a timestamp or user ID. The server sets `server_timestamp` and takes the user from the JWT (FR-09, FR-02). Users can browse all lines and stops freely; cooldown only limits score contribution, never screen access.
 
 **Mobile note:** send `STOP_VIEW` once when the user leaves the stop screen, with the measured duration, **even if it is under 3 seconds**. The server decides the points, so the 2.9 s / 3.0 s rule is tested in one place (AC2). Pause the timer when the app goes to the background.
 
@@ -191,25 +191,36 @@ The client **does not** send a timestamp or user ID. The server sets `server_tim
 
 Every processed event returns **200 OK** with a `status`. A suppressed event is not an error for the app.
 
-**Accepted and scored**
+**Accepted — first stop view on line (+1)**
 ```json
 {
   "event_id": 5021,
   "status": "ACCEPTED",
   "points": 1,
-  "server_timestamp": "2026-11-29T12:30:00Z",
-  "cooldown_until": "2026-11-29T12:45:00Z"
+  "server_timestamp": "2026-12-06T12:30:00Z",
+  "cooldown_until": "2026-12-06T12:45:00Z"
 }
 ```
 
-**Rejected because of the 900 s cooldown**
+**Accepted — line tracking after prior stop view in active window (+2 upgrade to cap of 3)**
+```json
+{
+  "event_id": 5023,
+  "status": "ACCEPTED",
+  "points": 2,
+  "server_timestamp": "2026-12-06T12:33:00Z",
+  "cooldown_until": "2026-12-06T12:48:00Z"
+}
+```
+
+**Rejected because of active 900 s line cooldown or 3-point cap**
 ```json
 {
   "event_id": null,
   "status": "SUPPRESSED_COOLDOWN",
   "points": 0,
-  "server_timestamp": "2026-11-29T12:34:10Z",
-  "retry_after_seconds": 650
+  "server_timestamp": "2026-12-06T12:34:10Z",
+  "retry_after_seconds": 830
 }
 ```
 
@@ -219,26 +230,40 @@ Every processed event returns **200 OK** with a `status`. A suppressed event is 
   "event_id": 5022,
   "status": "NOT_ELIGIBLE",
   "points": 0,
-  "server_timestamp": "2026-11-29T12:35:00Z"
+  "server_timestamp": "2026-12-06T12:35:00Z"
 }
 ```
 
-| `status` | Points | Starts cooldown? |
-|---|---|---|
-| `ACCEPTED` | 1 (`STOP_VIEW` ≥ 3.0 s) or 3 (`LINE_TRACKING`) | Yes |
-| `NOT_ELIGIBLE` | 0 (`STOP_VIEW` < 3.0 s) | No |
-| `SUPPRESSED_COOLDOWN` | 0 | No (existing cooldown continues) |
+| `status` | Points | Saved to DB? | Effect on 900 s window |
+|---|---|---|---|
+| `ACCEPTED` | `1` (first `STOP_VIEW` ≥ 3.0 s on line), `2` (`LINE_TRACKING` upgrading an active `+1` on same line), or `3` (direct `LINE_TRACKING` with `0` active points) | Yes (`event_id` assigned) | Starts or refreshes 900 s TTL |
+| `NOT_ELIGIBLE` | `0` (`STOP_VIEW` < 3.0 s) | Yes (`event_id` assigned) | None |
+| `SUPPRESSED_COOLDOWN` | `0` (already contributed for `STOP_VIEW` on this line, or reached 3-point cap) | No (`event_id: null`) | Existing cooldown continues |
 
 Errors: `400 INVALID_EVENT`, `401`, `404`, `422`, `429`, `503 COOLDOWN_UNAVAILABLE`.
 
-### 4.3 Cooldown Target *(Decided — implemented in #29)*
+### 4.3 Cooldown & 15-Minute Contribution Cap *(Updated — Line-Based Rule)*
 
-The approved rule: 900 s TTL using atomic Redis `SET key 1 NX EX 900`. A `STOP_VIEW` cooldown is scoped to the `(line_id, stop_id)` pair so viewing a shared stop for one line does not suppress another line.
+Scoring and cooldown are scoped strictly per **`(user_id, line_id)`** rather than per individual stop, so a user's demand contribution does not grow with the number of stops on a line. Within any 15-minute (900 s) window, a single user can contribute **at most 3 points** to a given line, reflecting their strongest boarding intent. Different users on the same line are evaluated independently.
 
-| Event | `target_type` | Redis Key Format | Example |
-|---|---|---|---|
-| `STOP_VIEW` | `STOP` | `cooldown:{user_id}:STOP:{line_id}:{stop_id}` | `cooldown:7:STOP:1:101` |
-| `LINE_TRACKING` | `LINE` | `cooldown:{user_id}:LINE:{line_id}` | `cooldown:7:LINE:1` |
+**Redis Key Format (atomic via Lua script):**
+- Key: `cooldown:{user_id}:LINE:{line_id}` (e.g., `cooldown:7:LINE:1`)
+- Stored value: integer current contribution in the active window (`1` or `3`)
+- TTL: `900` seconds (set on initial score and refreshed on `+1 -> +3` upgrade so the rolling 15-minute contribution can never exceed 3 points)
+
+**State Transition Rules per `(user_id, line_id)`:**
+
+| Current Active Contribution | Incoming Event | Result `status` | Awarded `points` | New Stored Value |
+|---|---|---|---|---|
+| `0` (no key) | `STOP_VIEW` (< 3.0 s) | `NOT_ELIGIBLE` | `0` | unchanged (`0`) |
+| `0` (no key) | `STOP_VIEW` (≥ 3.0 s) | `ACCEPTED` | `+1` | `1` (TTL 900 s) |
+| `0` (no key) | `LINE_TRACKING` | `ACCEPTED` | `+3` | `3` (TTL 900 s) |
+| `1` (prior stop view) | `STOP_VIEW` (≥ 3.0 s, same or different stop on same line) | `SUPPRESSED_COOLDOWN` | `0` | unchanged (`1`) |
+| `1` (prior stop view) | `LINE_TRACKING` | `ACCEPTED` | `+2` *(delta to reach 3)* | `3` (TTL 900 s) |
+| `3` (cap reached) | `STOP_VIEW` (≥ 3.0 s) or `LINE_TRACKING` | `SUPPRESSED_COOLDOWN` | `0` | unchanged (`3`) |
+
+> **Concurrency guarantee (AC3 / NFR-04):** Reading the current value, validating the transition, computing the awarded delta (`1`, `2`, or `3`), and setting the key/TTL must execute atomically inside Redis so concurrent requests from the same user cannot exceed 1 point for stop views or 3 points total for a line.
+> **Shared stops (FR-11):** Because the key includes `line_id` (and `POST /events` always requires `line_id`), inspecting a shared stop under line `A` does not affect line `B`.
 
 ---
 
@@ -256,10 +281,10 @@ The approved rule: 900 s TTL using atomic Redis `SET key 1 NX EX 900`. A `STOP_V
   "baseline_score": 10.0,
   "ratio": 1.3,
   "window": {
-    "start": "2026-11-29T12:15:00Z",
-    "end": "2026-11-29T12:30:00Z"
+    "start": "2026-12-06T12:15:00Z",
+    "end": "2026-12-06T12:30:00Z"
   },
-  "calculated_at": "2026-11-29T12:30:00Z",
+  "calculated_at": "2026-12-06T12:30:00Z",
   "disclaimer": "Estimated from in-app interest. Not a passenger count or vehicle occupancy."
 }
 ```
@@ -274,10 +299,10 @@ The approved rule: 900 s TTL using atomic Redis `SET key 1 NX EX 900`. A `STOP_V
   "baseline_score": null,
   "ratio": null,
   "window": {
-    "start": "2026-11-29T12:15:00Z",
-    "end": "2026-11-29T12:30:00Z"
+    "start": "2026-12-06T12:15:00Z",
+    "end": "2026-12-06T12:30:00Z"
   },
-  "calculated_at": "2026-11-29T12:30:00Z",
+  "calculated_at": "2026-12-06T12:30:00Z",
   "disclaimer": "Estimated from in-app interest. Not a passenger count or vehicle occupancy."
 }
 ```
@@ -310,7 +335,7 @@ Require `role = admin`, otherwise `403 FORBIDDEN`. To be detailed with Muhammet 
 | # | Question | Owner | Status |
 |---|---|---|---|
 | 1 | Final stop list and IDs for line 19K | Ahmet (#3, #5) | **Resolved** (Stops `100`–`104` finalized in Section 3) |
-| 2 | Cooldown target for shared stops (section 4.3) | Hüseyin (#8) | **Resolved** (`cooldown:{user_id}:STOP:{line_id}:{stop_id}` and `cooldown:{user_id}:LINE:{line_id}`, implemented in #29) |
+| 2 | Cooldown target & 15-minute scoring cap (section 4.3) | Hüseyin (#8) & Ahmet (#3) | **Resolved (Updated)** — Line-scoped `cooldown:{user_id}:LINE:{line_id}` with max 3 points / 15 min (`STOP_VIEW` max +1 per line; `LINE_TRACKING` +3 or +2 upgrade) |
 | 3 | Token lifetime and whether a refresh token is needed | Ali (#4) | **Resolved** (60 min, no refresh token, stateless JWT) |
-| 4 | Rate limit values (e.g. 60 requests/min per user) and owner of implementation | Team | **Open** |
+| 4 | Rate limit values (e.g. 60 requests/min per user) and owner of implementation | Team | **Open** *(needed before #18 Access & Abuse Tests)* |
 | 5 | Is `/stops/{stop_id}` needed, or is line detail enough for the stop screen? | Faruk (#6) | **Resolved** (Not needed; `GET /lines/{line_id}` is enough) |
