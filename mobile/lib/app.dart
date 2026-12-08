@@ -45,6 +45,13 @@ class _DemandSenseAppState extends State<DemandSenseApp> {
 
   bool _isLoggingOut = false;
 
+  @override
+  void dispose() {
+    widget.services.dispose();
+
+    super.dispose();
+  }
+
   bool _isSessionActive(int version) {
     return mounted &&
         !_isLoggingOut &&
