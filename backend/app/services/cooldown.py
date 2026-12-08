@@ -6,9 +6,33 @@ from redis.exceptions import RedisError
 from app.core.errors import ApiError
 
 
+COOLDOWN_SECONDS = 900
+
+_AWARD_POINTS = """
+local stored = redis.call("GET", KEYS[1])
+local current = 0
+local remaining_ms = 0
+if stored then
+    current = tonumber(stored)
+    remaining_ms = redis.call("PTTL", KEYS[1])
+    if (current ~= 1 and current ~= 3) or remaining_ms < 0 then
+        return redis.error_reply("Invalid scoring cooldown state")
+    end
+end
+
+local eligible = tonumber(ARGV[1])
+if eligible <= current then
+    return {0, remaining_ms}
+end
+
+redis.call("SET", KEYS[1], eligible, "EX", ARGV[2])
+return {eligible - current, 0}
+"""
+
+
 @dataclass(frozen=True)
 class CooldownResult:
-    created: bool
+    points: int
     retry_after_seconds: int | None = None
 
 
@@ -17,21 +41,22 @@ class CooldownManager:
         self.redis_client = redis_client
 
     def setCooldown(
-        self, *, user_id: int, line_id: int, stop_id: int | None = None
+        self, *, user_id: int, line_id: int, eligible_points: int
     ) -> CooldownResult:
-        """Acquire a 900-second cooldown for an eligible event."""
-        target = f"LINE:{line_id}" if stop_id is None else f"STOP:{line_id}:{stop_id}"
-        key = f"cooldown:{user_id}:{target}"
-        try:
-            if self.redis_client.set(key, "1", nx=True, ex=900):
-                return CooldownResult(created=True)
+        """Award the event's delta using the base score from ScoringEngine."""
+        if eligible_points == 0:
+            return CooldownResult(points=0)
+        if eligible_points not in (1, 3):
+            raise ValueError("Eligible points must be 0, 1, or 3")
 
-            remaining_ms = self.redis_client.pttl(key)
-            if remaining_ms == -1:
-                raise ApiError(503, "COOLDOWN_UNAVAILABLE", "Cooldown key has no expiry.")
+        key = f"cooldown:{user_id}:LINE:{line_id}"
+        try:
+            points, remaining_ms = self.redis_client.eval(
+                _AWARD_POINTS, 1, key, eligible_points, COOLDOWN_SECONDS
+            )
         except RedisError as exc:
             raise ApiError(503, "COOLDOWN_UNAVAILABLE", "Cooldown store is unavailable.") from exc
 
-        # If the key expired between SET and PTTL, the caller may retry immediately.
-        retry_after_seconds = max(0, (remaining_ms + 999) // 1000)
-        return CooldownResult(created=False, retry_after_seconds=retry_after_seconds)
+        if points:
+            return CooldownResult(points=points)
+        return CooldownResult(points=0, retry_after_seconds=(remaining_ms + 999) // 1000)
