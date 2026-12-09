@@ -1,7 +1,7 @@
 
 """PostgreSQL integration tests for synthetic demand scenarios."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select
@@ -181,33 +181,15 @@ def test_scenario_database_integration(
             assert stored_score == expected_score
             assert stored_users == expected_score
 
-            # Calculate the historical baseline slot.
-            slot = BaselineEvaluator.slot_index(
-                REFERENCE_TIME
-            )
-
-            # Retrieve the baseline from PostgreSQL.
-            baseline = db.scalar(
-                select(
-                    HistoricalBaseline.baseline_score
-                ).where(
-                    HistoricalBaseline.line_id == 1,
-                    HistoricalBaseline.slot_index == slot,
-                )
-            )
-
-            assert baseline == 10.0
-
-            # Use the real baseline evaluator.
-            comparison = BaselineEvaluator.compareScores(
+            comparison = BaselineEvaluator.evaluateDemand(
+                db,
+                line_id=1,
                 current_score=int(stored_score),
-                baseline_score=baseline,
+                instant=REFERENCE_TIME,
             )
-
+            assert comparison.baseline_score == 10.0
             assert comparison.category == expected_category
-            assert comparison.ratio == (
-                expected_score / baseline
-            )
+            assert comparison.ratio == expected_score / 10.0
 
         finally:
             # Never permanently save temporary test events.
@@ -224,3 +206,40 @@ def test_scenario_database_integration(
         )
 
     assert remaining == 0
+
+
+def test_evaluate_demand_selects_the_line_and_istanbul_slot():
+    slot = BaselineEvaluator.slot_index(REFERENCE_TIME)
+    with SessionLocal() as db:
+        try:
+            baseline = db.scalar(
+                select(HistoricalBaseline).where(
+                    HistoricalBaseline.line_id == 1,
+                    HistoricalBaseline.slot_index == slot,
+                )
+            )
+            assert baseline is not None
+            baseline.baseline_score = 0.0
+            db.flush()
+
+            def evaluate(line_id, instant):
+                return BaselineEvaluator.evaluateDemand(
+                    db, line_id=line_id, current_score=10, instant=instant
+                )
+
+            zero_baseline = evaluate(1, REFERENCE_TIME)
+            assert zero_baseline.category == "INSUFFICIENT_DATA"
+            assert zero_baseline.baseline_score is None
+            assert zero_baseline.ratio is None
+
+            next_slot = evaluate(1, REFERENCE_TIME + timedelta(minutes=15))
+            assert next_slot.category == "NORMAL"
+            assert next_slot.baseline_score == 10.0
+            assert next_slot.ratio == 1.0
+
+            missing_baseline = evaluate(-1, REFERENCE_TIME)
+            assert missing_baseline.category == "INSUFFICIENT_DATA"
+            assert missing_baseline.baseline_score is None
+            assert missing_baseline.ratio is None
+        finally:
+            db.rollback()
