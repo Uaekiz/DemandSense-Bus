@@ -13,7 +13,6 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 
 from app.db.models import (
-    HistoricalBaseline,
     InteractionEvent,
     User,
 )
@@ -131,20 +130,13 @@ def seed_synthetic_events():
                 )
             )
 
-            slot = BaselineEvaluator.slot_index(reference_time)
-
-            baseline_score = db.scalar(
-                select(HistoricalBaseline.baseline_score)
-                .where(
-                    HistoricalBaseline.line_id == LINE_ID,
-                    HistoricalBaseline.slot_index == slot,
-                )
-            )
-
-            comparison = BaselineEvaluator.compareScores(
+            comparison = BaselineEvaluator.evaluateDemand(
+                db,
+                line_id=LINE_ID,
                 current_score=int(current_score),
-                baseline_score=baseline_score,
+                instant=reference_time,
             )
+            baseline_score = comparison.baseline_score
 
             total_events = db.scalar(
                 select(func.count(InteractionEvent.id))
