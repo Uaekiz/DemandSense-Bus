@@ -1,8 +1,11 @@
 from fastapi.testclient import TestClient
 
+from app.core.security import create_access_token
 from app.main import app
 
 client = TestClient(app)
+# /lines requires a Bearer token since #4; user 1 is the seeded demo account.
+client.headers["Authorization"] = f"Bearer {create_access_token(1, 'user')}"
 
 
 def test_list_lines_returns_pilot_line_19k() -> None:

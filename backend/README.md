@@ -41,7 +41,23 @@ cd backend
 pytest
 ```
 
-Tests use fakes for the database and Redis, so they also run without Docker.
+Some tests use fakes and run without Docker (`test_health`, `test_errors`, `test_security`, scoring/cooldown/baseline unit tests).
+Tests that call the real database (`test_auth`, `test_transit`, `test_simulation_database`) need PostgreSQL running with the schema and seed data:
+
+```powershell
+docker compose up -d
+alembic upgrade head
+python -m app.db.seed
+python -m app.simulation.seed_users
+```
+
+## Authentication (#4)
+
+- `POST /api/v1/auth/login` with `{"email", "password"}` returns a JWT (`access_token`, 60 minutes).
+- Send it as `Authorization: Bearer <access_token>` to every other endpoint except `/health`.
+- Demo accounts (from `python -m app.db.seed`): `demo@demandsense.local` / `Demo1234!` (user), `admin@demandsense.local` / `Admin1234!` (admin).
+- In http://localhost:8000/docs: call `/auth/login`, copy `access_token`, click **Authorize** and paste it.
+- Protect a new endpoint with `current_user: User = Depends(get_current_user)` or admin-only with `Depends(require_admin)` from `app/api/deps.py`.
 
 ## Database migrations (Alembic)
 
