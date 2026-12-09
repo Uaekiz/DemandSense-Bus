@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/config/app_constants.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/observed_future.dart';
 import '../../models/bus_line.dart';
 import '../../models/user.dart';
 import '../../services/transit_service.dart';
@@ -42,7 +43,7 @@ class _LinesScreenState extends State<LinesScreen> {
   @override
   void initState() {
     super.initState();
-    _linesFuture = widget.transitService.getLines();
+    _linesFuture = observedFuture(widget.transitService.getLines());
   }
 
   @override
@@ -53,7 +54,7 @@ class _LinesScreenState extends State<LinesScreen> {
 
   void _refreshLines() {
     setState(() {
-      _linesFuture = widget.transitService.getLines();
+      _linesFuture = observedFuture(widget.transitService.getLines());
     });
   }
 

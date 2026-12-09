@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/observed_future.dart';
 import '../../models/bus_line.dart';
 import '../../models/bus_stop.dart';
 import '../../models/demand_result.dart';
@@ -56,22 +57,32 @@ class _LineDetailScreenState extends State<LineDetailScreen> {
   void initState() {
     super.initState();
 
-    _lineFuture = widget.transitService.getLineDetail(widget.line.id);
+    _lineFuture = observedFuture(
+      widget.transitService.getLineDetail(widget.line.id),
+    );
 
-    _demandFuture = widget.demandService.getDemand(widget.line.id);
+    _demandFuture = observedFuture(
+      widget.demandService.getDemand(widget.line.id),
+    );
   }
 
   void _refreshAll() {
     setState(() {
-      _lineFuture = widget.transitService.getLineDetail(widget.line.id);
+      _lineFuture = observedFuture(
+        widget.transitService.getLineDetail(widget.line.id),
+      );
 
-      _demandFuture = widget.demandService.getDemand(widget.line.id);
+      _demandFuture = observedFuture(
+        widget.demandService.getDemand(widget.line.id),
+      );
     });
   }
 
   void _refreshDemand() {
     setState(() {
-      _demandFuture = widget.demandService.getDemand(widget.line.id);
+      _demandFuture = observedFuture(
+        widget.demandService.getDemand(widget.line.id),
+      );
     });
   }
 

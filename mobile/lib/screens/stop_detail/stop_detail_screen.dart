@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/dwell_timer.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/observed_future.dart';
 
 import '../../models/bus_line.dart';
 import '../../models/bus_stop.dart';
@@ -64,7 +65,9 @@ class _StopDetailScreenState extends State<StopDetailScreen>
       _dwellTimer.start();
     }
 
-    _demandFuture = widget.demandService.getDemand(widget.line.id);
+    _demandFuture = observedFuture(
+      widget.demandService.getDemand(widget.line.id),
+    );
   }
 
   @override
@@ -105,7 +108,9 @@ class _StopDetailScreenState extends State<StopDetailScreen>
 
   void _refreshDemand() {
     setState(() {
-      _demandFuture = widget.demandService.getDemand(widget.line.id);
+      _demandFuture = observedFuture(
+        widget.demandService.getDemand(widget.line.id),
+      );
     });
   }
 
