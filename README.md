@@ -32,12 +32,128 @@ passenger counts or actual vehicle occupancy.
 - A small admin and test panel
 - Automated tests and setup documentation
 
+
 ## Scoring Rules
 
-- Viewing a stop for at least 3 seconds: +1 point
-- Opening direct bus or line tracking: +3 points
-- Repeated interactions by the same user for the same line
-  or stop are not counted again within 15 minutes
+- Viewing a stop for at least 3 seconds: +1 point.
+- Direct bus or line tracking: +3 points if the user has no active contribution on that line.
+- If a user already earned +1 point from a stop view, subsequent line tracking adds +2 points, reaching the 3-point cap.
+- Each user can contribute a maximum of 3 points per bus line within an active 15-minute (900-second) cooldown window.
+- Repeated stop views on the same line do not add additional points during the active cooldown.
+- Scoring and cooldown are enforced per `(user_id, line_id)` using Redis.
+
+
+## Local Development Setup
+
+The following steps prepare the local PostgreSQL and Redis
+services, initialize the database, seed the required test
+users, and run the backend tests.
+
+### 1. Start PostgreSQL and Redis
+
+Run from the project root:
+
+```bash
+docker compose up -d
+```
+
+Make sure Docker Desktop is running.
+
+### 2. Prepare the Python Environment
+
+Navigate to the backend directory:
+
+```bash
+cd backend
+python -m venv .venv
+```
+
+Activate the virtual environment on Windows CMD:
+
+```cmd
+.venv\Scripts\activate.bat
+```
+
+Install the required dependencies:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+### 3. Configure the Environment
+
+Copy `.env.example` to `.env` and configure the database
+connection and other required settings.
+
+On Windows CMD:
+
+```cmd
+copy .env.example .env
+```
+
+The PostgreSQL port in `DATABASE_URL` must match the
+port exposed by your local Docker configuration.
+
+Do not commit the `.env` file or real credentials.
+
+### 4. Initialize and Seed the Database
+
+Run these commands from the `backend` directory:
+
+```bash
+python -m alembic upgrade head
+python -m app.db.seed
+python -m app.simulation.seed_users
+```
+
+**Important:** The synthetic database integration tests
+require 20 synthetic users to exist in PostgreSQL.
+
+The command:
+
+```bash
+python -m app.simulation.seed_users
+```
+
+must be executed before running the full test suite on
+a fresh local database.
+
+The script is idempotent: running it again does not create
+duplicate synthetic users.
+
+### 5. Run Backend Tests
+
+From the `backend` directory:
+
+```bash
+python -m pytest -q
+```
+
+The suite includes unit tests and PostgreSQL integration
+tests. The Redis cooldown tests require a compatible local
+Redis test server; tests may be skipped if it is unavailable.
+
+### 6. Run Synthetic Demand Scenarios (Optional)
+
+```bash
+python -m app.simulation.generator --scenario quieter
+python -m app.simulation.generator --scenario normal
+python -m app.simulation.generator --scenario busier
+```
+
+These commands generate demand scenarios without inserting
+new interaction events into PostgreSQL.
+
+The persistent synthetic event simulation is available
+separately through:
+
+```bash
+python -m app.simulation.seed_events
+```
+
+This writes test events to the local development database
+and should not be used against production data.
+
 
 ## Project Documentation
 
