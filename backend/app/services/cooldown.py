@@ -30,6 +30,23 @@ return {eligible - current, 0}
 """
 
 
+# Undo an award when the event could not be saved. Only reverts if the key still holds
+# the value this award wrote, so a concurrent change is never overwritten.
+_RELEASE_POINTS = """
+local stored = redis.call("GET", KEYS[1])
+if not stored or tonumber(stored) ~= tonumber(ARGV[1]) then
+    return 0
+end
+local previous = tonumber(ARGV[2])
+if previous == 0 then
+    redis.call("DEL", KEYS[1])
+else
+    redis.call("SET", KEYS[1], previous, "KEEPTTL")
+end
+return 1
+"""
+
+
 @dataclass(frozen=True)
 class CooldownResult:
     points: int
@@ -60,3 +77,21 @@ class CooldownManager:
         if points:
             return CooldownResult(points=points)
         return CooldownResult(points=0, retry_after_seconds=(remaining_ms + 999) // 1000)
+
+    def releaseCooldown(self, *, user_id: int, line_id: int, awarded_points: int) -> bool:
+        """Revert setCooldown when the awarded event could not be stored (#7).
+
+        The previous state follows from the awarded delta: +1 or +3 came from no key,
+        +2 upgraded a stored 1 to 3. Returns True if Redis was reverted.
+        """
+        if awarded_points == 2:
+            awarded_value, previous_value = 3, 1
+        elif awarded_points in (1, 3):
+            awarded_value, previous_value = awarded_points, 0
+        else:
+            raise ValueError("Awarded points must be 1, 2, or 3")
+
+        key = f"cooldown:{user_id}:LINE:{line_id}"
+        return bool(
+            self.redis_client.eval(_RELEASE_POINTS, 1, key, awarded_value, previous_value)
+        )

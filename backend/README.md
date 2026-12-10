@@ -59,6 +59,16 @@ python -m app.simulation.seed_users
 - In http://localhost:8000/docs: call `/auth/login`, copy `access_token`, click **Authorize** and paste it.
 - Protect a new endpoint with `current_user: User = Depends(get_current_user)` or admin-only with `Depends(require_admin)` from `app/api/deps.py`.
 
+## Interaction events (#7)
+
+- `POST /api/v1/events` with a Bearer token. Body: `{"event_type": "STOP_VIEW", "line_id": 1, "stop_id": 101, "dwell_seconds": 4.2}` or `{"event_type": "LINE_TRACKING", "line_id": 1}`.
+- The server takes the user from the token and sets `server_timestamp`; `user_id` or timestamps in the body are ignored.
+- Responses follow API Contract v0.4 section 4: `ACCEPTED` (+1 / +2 / +3), `NOT_ELIGIBLE` (stop view under 3 s, saved with 0 points), `SUPPRESSED_COOLDOWN` (not saved, `retry_after_seconds`).
+- Max 3 points per user and line per 15 minutes (`CooldownManager`, Redis). Redis down -> `503 COOLDOWN_UNAVAILABLE`, nothing is saved.
+- If PostgreSQL fails while saving, the cooldown just set is released (`CooldownManager.releaseCooldown`) and the API returns `503 EVENT_NOT_SAVED`; a retry is scored normally.
+- Rate limit: 60 requests per user per minute (`RATE_LIMIT_PER_MINUTE` in `.env`). Above it -> `429 RATE_LIMITED` with a `Retry-After` header.
+- `tests/test_events.py` needs PostgreSQL (migrated + seeded) and Redis from `docker compose up -d`.
+
 ## Database migrations (Alembic)
 
 ```powershell
