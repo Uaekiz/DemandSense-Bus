@@ -1,7 +1,7 @@
-# DemandSense Bus — API Contract (v0.4 — Line-Based Scoring & Cooldown Approved)
+# DemandSense Bus — API Contract (v0.5 — All Core Decisions Resolved)
 
-**Status:** Updated and approved by Ahmet Hilmi Güler (#3 / Change Request) — initial draft by Ali Caner Sezer (#4, #7, #10). Only item #4 (rate limit) remains `[OPEN]` in Section 7.
-**Date:** 2026-12-06
+**Status:** Approved by Ahmet Hilmi Güler (#3) — initial draft by Ali Caner Sezer (#4, #7, #10). All open decisions in Section 7 are resolved.
+**Date:** 2026-12-10
 **Consumers:** Flutter mobile app (Faruk, #13), Admin/Test panel (Muhammet Ali, #12), Synthetic data/tests (Yusuf, #11 #14)
 
 > Core endpoint paths, pilot IDs, line-based scoring/cooldown rules, response payloads and status codes are approved for implementation. Remaining open item is tracked in Section 7.
@@ -44,6 +44,7 @@ All errors use the same shape so the mobile app can show one generic error handl
 | 422 | `VALIDATION_ERROR` | Missing field / wrong type (FastAPI validation) |
 | 429 | `RATE_LIMITED` | Too many requests; response includes `Retry-After` header (NFR-02) |
 | 503 | `COOLDOWN_UNAVAILABLE` | Redis is down; event is not scored (NFR-05 safe failure) |
+| 503 | `EVENT_NOT_SAVED` | Event could not be saved to PostgreSQL; cooldown is rolled back so the client may retry |
 
 ---
 
@@ -240,7 +241,7 @@ Every processed event returns **200 OK** with a `status`. A suppressed event is 
 | `NOT_ELIGIBLE` | `0` (`STOP_VIEW` < 3.0 s) | Yes (`event_id` assigned) | None |
 | `SUPPRESSED_COOLDOWN` | `0` (already contributed for `STOP_VIEW` on this line, or reached 3-point cap) | No (`event_id: null`) | Existing cooldown continues |
 
-Errors: `400 INVALID_EVENT`, `401`, `404`, `422`, `429`, `503 COOLDOWN_UNAVAILABLE`.
+Errors: `400 INVALID_EVENT`, `401`, `404`, `422`, `429`, `503 COOLDOWN_UNAVAILABLE`, `503 EVENT_NOT_SAVED`.
 
 ### 4.3 Cooldown & 15-Minute Contribution Cap *(Updated — Line-Based Rule)*
 
@@ -337,5 +338,5 @@ Require `role = admin`, otherwise `403 FORBIDDEN`. To be detailed with Muhammet 
 | 1 | Final stop list and IDs for line 19K | Ahmet (#3, #5) | **Resolved** (Stops `100`–`104` finalized in Section 3) |
 | 2 | Cooldown target & 15-minute scoring cap (section 4.3) | Hüseyin (#8) & Ahmet (#3) | **Resolved (Updated)** — Line-scoped `cooldown:{user_id}:LINE:{line_id}` with max 3 points / 15 min (`STOP_VIEW` max +1 per line; `LINE_TRACKING` +3 or +2 upgrade) |
 | 3 | Token lifetime and whether a refresh token is needed | Ali (#4) | **Resolved** (60 min, no refresh token, stateless JWT) |
-| 4 | Rate limit values (e.g. 60 requests/min per user) and owner of implementation | Team | **Open** *(needed before #18 Access & Abuse Tests)* |
+| 4 | Rate limit values (e.g. 60 requests/min per user) and owner of implementation | Ali (#7) | **Resolved** (60 requests/min per user; returns `429 RATE_LIMITED` + `Retry-After`, implemented in #40) |
 | 5 | Is `/stops/{stop_id}` needed, or is line detail enough for the stop screen? | Faruk (#6) | **Resolved** (Not needed; `GET /lines/{line_id}` is enough) |
