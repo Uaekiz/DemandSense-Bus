@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.core.rate_limit import rate_limit_key
 from app.core.redis_client import get_redis
 from app.core.security import create_access_token
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, get_db
 from app.main import app
 from app.models.event import InteractionEvent
 from app.models.transit import BusStop
@@ -29,6 +29,10 @@ COOLDOWN_KEY = f"cooldown:{USER_ID}:LINE:{LINE_ID}"
 AUTH = {"Authorization": f"Bearer {create_access_token(USER_ID, 'user')}"}
 
 client = TestClient(app)
+
+# Highest event id before the current test. Assertions only count newer events, so rows
+# left by manual testing (e.g. in /docs) do not change the results.
+_events_before_test = {"last_id": 0}
 
 
 def _redis() -> Redis:
@@ -50,6 +54,7 @@ def clean_state():
     reset_redis()
     with SessionLocal() as db:
         last_id = db.scalar(select(func.coalesce(func.max(InteractionEvent.id), 0)))
+    _events_before_test["last_id"] = last_id
     yield redis
     reset_redis()
     with SessionLocal() as db:
@@ -74,9 +79,11 @@ def stored(event_id: int) -> InteractionEvent:
 
 
 def total_points() -> int:
+    """ACCEPTED points of the demo user on 19K created by the current test only."""
     with SessionLocal() as db:
         return db.scalar(
             select(func.coalesce(func.sum(InteractionEvent.points), 0)).where(
+                InteractionEvent.id > _events_before_test["last_id"],
                 InteractionEvent.user_id == USER_ID,
                 InteractionEvent.line_id == LINE_ID,
                 InteractionEvent.status == "ACCEPTED",
@@ -257,6 +264,79 @@ def test_redis_down_returns_503_and_saves_nothing():
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "COOLDOWN_UNAVAILABLE"
     assert total_points() == 0
+
+
+# --- database failure after the cooldown was set (review on #40) -------------
+
+def _db_with_failing_commit():
+    """Session whose commit() always fails, like a dropped DB connection."""
+    from sqlalchemy.exc import OperationalError
+
+    db = SessionLocal()
+
+    def failing_commit():
+        raise OperationalError("COMMIT", {}, Exception("database connection lost"))
+
+    db.commit = failing_commit
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def _post_with_failing_commit(body: dict):
+    app.dependency_overrides[get_db] = _db_with_failing_commit
+    try:
+        return post_event(body)
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize(("body", "points"), [(stop_view(), 1), (LINE_TRACKING, 3)])
+def test_failed_save_releases_cooldown_and_retry_is_scored(clean_state, body, points):
+    failed = _post_with_failing_commit(body)
+
+    assert failed.status_code == 503
+    assert failed.json()["error"]["code"] == "EVENT_NOT_SAVED"
+    assert clean_state.get(COOLDOWN_KEY) is None  # cooldown released
+    assert total_points() == 0
+
+    retry = post_event(body).json()
+    assert (retry["status"], retry["points"]) == ("ACCEPTED", points)
+    assert total_points() == points
+
+
+def test_failed_upgrade_restores_previous_point_and_retry_gets_plus_two(clean_state):
+    assert post_event(stop_view()).json()["points"] == 1
+
+    failed = _post_with_failing_commit(LINE_TRACKING)
+
+    assert failed.status_code == 503
+    assert clean_state.get(COOLDOWN_KEY) == "1"  # back to the stored stop view
+    assert clean_state.ttl(COOLDOWN_KEY) > 0
+    retry = post_event(LINE_TRACKING).json()
+    assert (retry["status"], retry["points"]) == ("ACCEPTED", 2)
+    assert total_points() == 3
+
+
+def test_failed_not_eligible_save_returns_503_without_touching_redis(clean_state):
+    failed = _post_with_failing_commit(stop_view(dwell=1.0))
+
+    assert failed.status_code == 503
+    assert failed.json()["error"]["code"] == "EVENT_NOT_SAVED"
+    assert clean_state.get(COOLDOWN_KEY) is None
+
+
+def test_release_does_not_overwrite_a_newer_value(clean_state):
+    from app.services.cooldown import CooldownManager
+
+    clean_state.set(COOLDOWN_KEY, 3, ex=900)  # e.g. another request already upgraded
+    released = CooldownManager(clean_state).releaseCooldown(
+        user_id=USER_ID, line_id=LINE_ID, awarded_points=1
+    )
+
+    assert released is False
+    assert clean_state.get(COOLDOWN_KEY) == "3"
 
 
 # --- rate limit (NFR-02) ----------------------------------------------------

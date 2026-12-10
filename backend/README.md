@@ -65,6 +65,7 @@ python -m app.simulation.seed_users
 - The server takes the user from the token and sets `server_timestamp`; `user_id` or timestamps in the body are ignored.
 - Responses follow API Contract v0.4 section 4: `ACCEPTED` (+1 / +2 / +3), `NOT_ELIGIBLE` (stop view under 3 s, saved with 0 points), `SUPPRESSED_COOLDOWN` (not saved, `retry_after_seconds`).
 - Max 3 points per user and line per 15 minutes (`CooldownManager`, Redis). Redis down -> `503 COOLDOWN_UNAVAILABLE`, nothing is saved.
+- If PostgreSQL fails while saving, the cooldown just set is released (`CooldownManager.releaseCooldown`) and the API returns `503 EVENT_NOT_SAVED`; a retry is scored normally.
 - Rate limit: 60 requests per user per minute (`RATE_LIMIT_PER_MINUTE` in `.env`). Above it -> `429 RATE_LIMITED` with a `Retry-After` header.
 - `tests/test_events.py` needs PostgreSQL (migrated + seeded) and Redis from `docker compose up -d`.
 

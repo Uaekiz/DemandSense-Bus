@@ -9,12 +9,17 @@ Flow (3.4.2 sequence diagram, contract v0.4 section 4):
    points > 0 -> ACCEPTED, saved with the awarded delta (1, 2 or 3)
    points = 0 -> SUPPRESSED_COOLDOWN, not saved, retry_after_seconds returned
    Redis down -> 503 COOLDOWN_UNAVAILABLE (raised by CooldownManager, nothing saved)
+6. If saving fails after the cooldown was set, the cooldown is released again and the
+   API returns 503 EVENT_NOT_SAVED, so a retry is scored normally instead of suppressed.
 """
 
+import logging
 from datetime import datetime, timedelta, timezone
 
 from redis import Redis
+from redis.exceptions import RedisError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError
@@ -23,6 +28,12 @@ from app.models.transit import BusLine, BusStop, LineStop
 from app.schemas.event import EventRequest, EventResponse
 from app.services.cooldown import COOLDOWN_SECONDS, CooldownManager
 from app.services.scoring import ScoringEngine
+
+logger = logging.getLogger(__name__)
+
+
+def _not_saved_error() -> ApiError:
+    return ApiError(503, "EVENT_NOT_SAVED", "The event could not be saved. Please retry.")
 
 
 class EventService:
@@ -35,7 +46,10 @@ class EventService:
         eligible_points = ScoringEngine.calculatePoints(event.event_type, event.dwell_seconds)
 
         if eligible_points == 0:
-            saved = self.saveEvent(db, user_id, event, "NOT_ELIGIBLE", 0, server_timestamp)
+            try:
+                saved = self.saveEvent(db, user_id, event, "NOT_ELIGIBLE", 0, server_timestamp)
+            except SQLAlchemyError as exc:
+                raise _not_saved_error() from exc
             return EventResponse(
                 event_id=saved.id,
                 status="NOT_ELIGIBLE",
@@ -43,12 +57,19 @@ class EventService:
                 server_timestamp=server_timestamp,
             )
 
-        result = CooldownManager(redis).setCooldown(
+        cooldown = CooldownManager(redis)
+        result = cooldown.setCooldown(
             user_id=user_id, line_id=event.line_id, eligible_points=eligible_points
         )
 
         if result.points > 0:
-            saved = self.saveEvent(db, user_id, event, "ACCEPTED", result.points, server_timestamp)
+            try:
+                saved = self.saveEvent(
+                    db, user_id, event, "ACCEPTED", result.points, server_timestamp
+                )
+            except SQLAlchemyError as exc:
+                self._release(cooldown, user_id, event.line_id, result.points)
+                raise _not_saved_error() from exc
             return EventResponse(
                 event_id=saved.id,
                 status="ACCEPTED",
@@ -86,9 +107,21 @@ class EventService:
             server_timestamp=server_timestamp,
         )
         db.add(row)
-        db.commit()
-        db.refresh(row)
+        try:
+            db.commit()
+            db.refresh(row)
+        except SQLAlchemyError:
+            db.rollback()
+            raise
         return row
+
+    @staticmethod
+    def _release(cooldown: CooldownManager, user_id: int, line_id: int, points: int) -> None:
+        try:
+            cooldown.releaseCooldown(user_id=user_id, line_id=line_id, awarded_points=points)
+        except RedisError:
+            # Nothing more we can do; the key still expires after at most 900 s.
+            logger.exception("Could not release cooldown after a failed save")
 
     @staticmethod
     def _validate(db: Session, event: EventRequest) -> None:
