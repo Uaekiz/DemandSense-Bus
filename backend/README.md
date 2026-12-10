@@ -69,6 +69,14 @@ python -m app.simulation.seed_users
 - Rate limit: 60 requests per user per minute (`RATE_LIMIT_PER_MINUTE` in `.env`). Above it -> `429 RATE_LIMITED` with a `Retry-After` header.
 - `tests/test_events.py` needs PostgreSQL (migrated + seeded) and Redis from `docker compose up -d`.
 
+## Demand result (#10)
+
+- `GET /api/v1/lines/{line_id}/demand` with a Bearer token. Unknown line -> `404 NOT_FOUND`.
+- `current_score` = sum of `ACCEPTED` points of all users on the line with `now - 15 min < server_timestamp <= now`.
+- `BaselineEvaluator.evaluateDemand` compares it with the baseline of the same line and Europe/Istanbul 15-minute slot: `QUIETER` (< 0.80), `NORMAL` (0.80-1.20), `BUSIER` (> 1.20), `INSUFFICIENT_DATA` when the baseline is missing or 0 (`ratio` and `baseline_score` are `null`).
+- `ratio` is rounded to 2 decimals; the category uses the unrounded value. Response format: API Contract v0.5 section 5.
+- `tests/test_demand.py` fixes the clock to a past date, so other events in the database do not affect it.
+
 ## Database migrations (Alembic)
 
 ```powershell
