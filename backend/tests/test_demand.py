@@ -2,7 +2,8 @@
 
 Requires: docker compose up -d, alembic upgrade head, python -m app.db.seed
 The clock is fixed to NOW (a date with no other events), so only the rows a test inserts
-are counted. Each test restores the baseline row it changed and deletes its events.
+are counted. Each test restores the baseline row it changed and deletes only the events it
+created (tracked by id), so rows written by anything else during the test are never touched.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -11,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from redis import Redis
 from redis.exceptions import RedisError
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 
 from app.core.config import get_settings
 from app.core.rate_limit import rate_limit_key
@@ -36,12 +37,15 @@ DISCLAIMER = "Estimated from in-app interest. Not a passenger count or vehicle o
 
 client = TestClient(app)
 
+# Ids of the events the current test created; the fixture deletes exactly these rows.
+_created_event_ids: list[int] = []
+
 
 @pytest.fixture(autouse=True)
 def fixed_clock_and_clean_rows(monkeypatch):
     monkeypatch.setattr(demand_module, "_utcnow", lambda: NOW)
+    _created_event_ids.clear()
     with SessionLocal() as db:
-        last_id = db.scalar(select(func.coalesce(func.max(InteractionEvent.id), 0)))
         original = db.scalar(
             select(HistoricalBaseline.baseline_score).where(
                 HistoricalBaseline.line_id == LINE_ID, HistoricalBaseline.slot_index == SLOT
@@ -49,8 +53,10 @@ def fixed_clock_and_clean_rows(monkeypatch):
         )
     yield
     with SessionLocal() as db:
-        db.execute(delete(InteractionEvent).where(InteractionEvent.id > last_id))
+        if _created_event_ids:
+            db.execute(delete(InteractionEvent).where(InteractionEvent.id.in_(_created_event_ids)))
         set_baseline(original, db)
+    _created_event_ids.clear()
 
 
 def set_baseline(score: float | None, db=None) -> None:
@@ -73,18 +79,19 @@ def set_baseline(score: float | None, db=None) -> None:
 def add_event(points: int, seconds_ago: float, *, status: str = "ACCEPTED",
               user_id: int = DEMO_USER, line_id: int = LINE_ID) -> None:
     with SessionLocal() as db:
-        db.add(
-            InteractionEvent(
-                user_id=user_id,
-                line_id=line_id,
-                stop_id=None,
-                event_type="LINE_TRACKING",
-                dwell_seconds=None,
-                status=status,
-                points=points,
-                server_timestamp=NOW - timedelta(seconds=seconds_ago),
-            )
+        row = InteractionEvent(
+            user_id=user_id,
+            line_id=line_id,
+            stop_id=None,
+            event_type="LINE_TRACKING",
+            dwell_seconds=None,
+            status=status,
+            points=points,
+            server_timestamp=NOW - timedelta(seconds=seconds_ago),
         )
+        db.add(row)
+        db.flush()
+        _created_event_ids.append(row.id)
         db.commit()
 
 
@@ -220,6 +227,8 @@ def test_event_posted_through_the_api_is_counted_right_away(monkeypatch):
         posted = client.post(
             "/api/v1/events", json={"event_type": "LINE_TRACKING", "line_id": LINE_ID}, headers=AUTH
         )
+        if posted.json().get("event_id"):
+            _created_event_ids.append(posted.json()["event_id"])
         after = get_demand().json()
     finally:
         redis.delete(*keys)
