@@ -47,11 +47,11 @@ class EventService:
 
         if eligible_points == 0:
             try:
-                saved = self.saveEvent(db, user_id, event, "NOT_ELIGIBLE", 0, server_timestamp)
+                event_id = self.saveEvent(db, user_id, event, "NOT_ELIGIBLE", 0, server_timestamp)
             except SQLAlchemyError as exc:
                 raise _not_saved_error() from exc
             return EventResponse(
-                event_id=saved.id,
+                event_id=event_id,
                 status="NOT_ELIGIBLE",
                 points=0,
                 server_timestamp=server_timestamp,
@@ -64,14 +64,16 @@ class EventService:
 
         if result.points > 0:
             try:
-                saved = self.saveEvent(
+                event_id = self.saveEvent(
                     db, user_id, event, "ACCEPTED", result.points, server_timestamp
                 )
             except SQLAlchemyError as exc:
+                # Only reached if the row was NOT committed (see saveEvent), so releasing
+                # the cooldown can never let the same points be counted twice.
                 self._release(cooldown, user_id, event.line_id, result.points)
                 raise _not_saved_error() from exc
             return EventResponse(
-                event_id=saved.id,
+                event_id=event_id,
                 status="ACCEPTED",
                 points=result.points,
                 server_timestamp=server_timestamp,
@@ -95,7 +97,13 @@ class EventService:
         status: str,
         points: int,
         server_timestamp: datetime,
-    ) -> InteractionEvent:
+    ) -> int:
+        """Insert the event and return its id.
+
+        The id is read after flush() and before commit(); nothing touches the database after
+        commit(). So an exception here always means the row was not stored (review on #40:
+        a refresh() failure after a successful commit must not release the cooldown).
+        """
         row = InteractionEvent(
             user_id=user_id,
             line_id=event.line_id,
@@ -106,19 +114,32 @@ class EventService:
             points=points,
             server_timestamp=server_timestamp,
         )
-        db.add(row)
         try:
+            db.add(row)
+            db.flush()
+            event_id = row.id
             db.commit()
-            db.refresh(row)
         except SQLAlchemyError:
             db.rollback()
             raise
-        return row
+        return event_id
 
     @staticmethod
     def _release(cooldown: CooldownManager, user_id: int, line_id: int, points: int) -> None:
         try:
-            cooldown.releaseCooldown(user_id=user_id, line_id=line_id, awarded_points=points)
+            released = cooldown.releaseCooldown(
+                user_id=user_id, line_id=line_id, awarded_points=points
+            )
+            if not released:
+                # A concurrent request already built on this award (e.g. +1 then +2).
+                # The key is left as is: the cap is never exceeded; at worst the user
+                # contributes fewer points until the window ends.
+                logger.warning(
+                    "Cooldown not released for user %s line %s: value changed by a "
+                    "concurrent request",
+                    user_id,
+                    line_id,
+                )
         except RedisError:
             # Nothing more we can do; the key still expires after at most 900 s.
             logger.exception("Could not release cooldown after a failed save")

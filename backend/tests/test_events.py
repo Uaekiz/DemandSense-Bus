@@ -327,6 +327,62 @@ def test_failed_not_eligible_save_returns_503_without_touching_redis(clean_state
     assert clean_state.get(COOLDOWN_KEY) is None
 
 
+def _db_with_failing_refresh():
+    """Session where refresh() fails; commit() works. Must not lead to a released cooldown."""
+    from sqlalchemy.exc import OperationalError
+
+    db = SessionLocal()
+
+    def failing_refresh(*_args, **_kwargs):
+        raise OperationalError("SELECT", {}, Exception("connection lost after commit"))
+
+    db.refresh = failing_refresh
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def test_failure_after_commit_cannot_release_a_stored_event(clean_state):
+    """Review on #40: commit OK + refresh error used to release the cooldown of a saved row."""
+    app.dependency_overrides[get_db] = _db_with_failing_refresh
+    try:
+        body = post_event(stop_view()).json()
+    finally:
+        app.dependency_overrides.clear()
+
+    assert (body["status"], body["points"]) == ("ACCEPTED", 1)
+    assert stored(body["event_id"]).points == 1
+    assert clean_state.get(COOLDOWN_KEY) == "1"  # cooldown kept, matches the stored row
+    assert post_event(stop_view(stop_id=102)).json()["status"] == "SUPPRESSED_COOLDOWN"
+    assert total_points() == 1
+
+
+def test_failed_plus_one_after_concurrent_plus_two_never_exceeds_cap(clean_state):
+    """Review on #40: +1 awarded in Redis, a concurrent +2 is saved, then the +1 save fails.
+
+    The release must not lower the key under the +2 that is already stored, otherwise a
+    later event could push the user above 3 points. Result: Redis 3, DB 2, cap respected.
+    """
+    from app.services.cooldown import CooldownManager
+    from app.services.event import EventService
+
+    cooldown = CooldownManager(clean_state)
+    in_flight = cooldown.setCooldown(user_id=USER_ID, line_id=LINE_ID, eligible_points=1)
+    assert in_flight.points == 1  # request A: +1 in Redis, not saved yet
+
+    concurrent = post_event(LINE_TRACKING).json()  # request B: upgrades 1 -> 3 and is saved
+    assert (concurrent["status"], concurrent["points"]) == ("ACCEPTED", 2)
+
+    EventService._release(cooldown, USER_ID, LINE_ID, in_flight.points)  # A's save failed
+
+    assert clean_state.get(COOLDOWN_KEY) == "3"
+    assert total_points() == 2
+    for body in (stop_view(), LINE_TRACKING):
+        assert post_event(body).json()["status"] == "SUPPRESSED_COOLDOWN"
+    assert total_points() == 2  # never above the 3-point cap, nothing counted twice
+
+
 def test_release_does_not_overwrite_a_newer_value(clean_state):
     from app.services.cooldown import CooldownManager
 
