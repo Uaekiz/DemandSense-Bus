@@ -62,6 +62,10 @@ class ApiException implements Exception {
       case 'RATE_LIMITED':
         return 'Çok fazla istek gönderildi. Lütfen biraz bekleyin.';
 
+      case 'EVENT_NOT_SAVED':
+        return 'Etkileşiminiz kaydedilemedi. '
+            'Lütfen tekrar deneyin.';
+
       case 'COOLDOWN_UNAVAILABLE':
         return 'İşlem şu anda gerçekleştirilemiyor. '
             'Lütfen daha sonra tekrar deneyin.';

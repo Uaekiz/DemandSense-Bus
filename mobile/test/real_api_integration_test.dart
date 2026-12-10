@@ -65,6 +65,8 @@ class TestApiBackend {
 
   bool failEvent = false;
 
+  String eventFailureCode = 'COOLDOWN_UNAVAILABLE';
+
   bool failDemand = false;
 
   Completer<void>? eventGate;
@@ -193,7 +195,7 @@ class TestApiBackend {
     }
 
     if (failEvent) {
-      return errorResponse('COOLDOWN_UNAVAILABLE', 503);
+      return errorResponse(eventFailureCode, 503);
     }
 
     final int points;
@@ -686,6 +688,65 @@ void main() {
 
     expect(find.text('Normal'), findsOneWidget);
   });
+
+  testWidgets(
+    'Event persistence failure allows explicit retry without logout',
+    (tester) async {
+      final backend = TestApiBackend();
+
+      await openApp(tester, backend);
+
+      await login(tester);
+
+      await openLine(tester);
+
+      backend.failEvent = true;
+      backend.eventFailureCode = 'EVENT_NOT_SAVED';
+
+      await tapTracking(tester);
+
+      await tester.pumpAndSettle();
+
+      expect(backend.eventBodies, hasLength(1));
+
+      expect(backend.currentScore, 7);
+
+      expect(backend.contribution, 0);
+
+      expect(backend.awardedPoints, isEmpty);
+
+      expect(find.text('Hat detayı'), findsOneWidget);
+
+      expect(
+        find.textContaining('Etkileşiminiz kaydedilemedi.'),
+        findsOneWidget,
+      );
+
+      expect(await backend.storage.readToken(), TestApiBackend.token);
+
+      await tester.pump(const Duration(seconds: 5));
+
+      expect(backend.eventBodies, hasLength(1));
+
+      backend.failEvent = false;
+
+      await tapTracking(tester);
+
+      await tester.pumpAndSettle();
+
+      expect(backend.eventBodies, hasLength(2));
+
+      expect(backend.awardedPoints, [3]);
+
+      expect(backend.contribution, 3);
+
+      expect(backend.currentScore, 10);
+
+      expect(find.text('Normal'), findsOneWidget);
+
+      expect(await backend.storage.readToken(), TestApiBackend.token);
+    },
+  );
 
   testWidgets('Demand error can be recovered without losing session', (
     tester,
