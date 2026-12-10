@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60
 
+    # NFR-02 rate limit for POST /events: requests per user per 60-second window (#7)
+    rate_limit_per_minute: int = 60
+
     app_timezone: str = "Europe/Istanbul"
 
 
