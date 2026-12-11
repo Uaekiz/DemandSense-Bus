@@ -9,10 +9,17 @@ class AppServices {
   final EventService events;
   final DemandService demand;
 
+  final void Function()? _onDispose;
+
   const AppServices({
     required this.auth,
     required this.transit,
     required this.events,
     required this.demand,
+    this._onDispose,
   });
+
+  void dispose() {
+    _onDispose?.call();
+  }
 }

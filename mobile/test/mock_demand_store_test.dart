@@ -80,4 +80,111 @@ void main() {
   test('Separates demand scores by line', () {
     expect(store.getCurrentScore(999), 0);
   });
+
+  test('Contribution state starts at zero', () {
+    expect(store.getActivePoints(userId: 1, lineId: 1, timestamp: now), 0);
+  });
+
+  test('First eligible stop view creates one active point', () {
+    store.acceptEvent(userId: 1, event: event, points: 1, timestamp: now);
+
+    expect(store.getActivePoints(userId: 1, lineId: 1, timestamp: now), 1);
+  });
+
+  test('Tracking upgrades contribution from one to three', () {
+    store.acceptEvent(userId: 1, event: event, points: 1, timestamp: now);
+
+    final tracking = InteractionEvent.lineTracking(lineId: 1);
+
+    expect(
+      store.getAwardablePoints(userId: 1, event: tracking, timestamp: now),
+      2,
+    );
+
+    store.acceptEvent(userId: 1, event: tracking, points: 2, timestamp: now);
+
+    expect(store.getActivePoints(userId: 1, lineId: 1, timestamp: now), 3);
+
+    expect(store.getCurrentScore(1), 10);
+  });
+
+  test('Rejects points exceeding the allowed contribution', () {
+    store.acceptEvent(userId: 1, event: event, points: 1, timestamp: now);
+
+    expect(
+      () => store.acceptEvent(
+        userId: 1,
+        event: InteractionEvent.lineTracking(lineId: 1),
+        points: 3,
+        timestamp: now,
+      ),
+      throwsArgumentError,
+    );
+
+    expect(store.getCurrentScore(1), 8);
+
+    expect(store.getActivePoints(userId: 1, lineId: 1, timestamp: now), 1);
+  });
+
+  test('Maintains independent contribution caps for different users', () {
+    final tracking = InteractionEvent.lineTracking(lineId: 1);
+
+    for (final userId in [1, 2]) {
+      store.acceptEvent(
+        userId: userId,
+        event: tracking,
+        points: 3,
+        timestamp: now,
+      );
+    }
+
+    expect(store.getCurrentScore(1), 13);
+
+    for (final userId in [1, 2]) {
+      expect(
+        store.getActivePoints(userId: userId, lineId: 1, timestamp: now),
+        3,
+      );
+    }
+  });
+
+  test('Maintains independent contribution caps for different lines', () {
+    store.acceptEvent(
+      userId: 1,
+      event: InteractionEvent.lineTracking(lineId: 1),
+      points: 3,
+      timestamp: now,
+    );
+
+    final otherLine = InteractionEvent.lineTracking(lineId: 2);
+
+    expect(
+      store.getAwardablePoints(userId: 1, event: otherLine, timestamp: now),
+      3,
+    );
+
+    store.acceptEvent(userId: 1, event: otherLine, points: 3, timestamp: now);
+
+    expect(store.getCurrentScore(1), 10);
+    expect(store.getCurrentScore(2), 3);
+  });
+
+  test('Rolling score expires independently from contribution state', () {
+    store.acceptEvent(userId: 1, event: event, points: 1, timestamp: now);
+
+    now = now.add(const Duration(seconds: 600));
+
+    store.acceptEvent(
+      userId: 1,
+      event: InteractionEvent.lineTracking(lineId: 1),
+      points: 2,
+      timestamp: now,
+    );
+
+    now = now.add(const Duration(seconds: 300));
+
+    expect(store.getCurrentScore(1), 2);
+
+    expect(store.getActivePoints(userId: 1, lineId: 1, timestamp: now), 3);
+  });
 }

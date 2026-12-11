@@ -90,5 +90,23 @@ void main() {
         'Lütfen daha sonra tekrar deneyin.',
       );
     });
+    test('Handles event persistence failure', () {
+      final exception = ApiException.fromJson({
+        'error': {
+          'code': 'EVENT_NOT_SAVED',
+          'message': 'The event could not be saved. Please retry.',
+        },
+      }, statusCode: 503);
+
+      expect(exception.code, 'EVENT_NOT_SAVED');
+      expect(exception.statusCode, 503);
+      expect(exception.isAuthenticationError, isFalse);
+      expect(exception.isRateLimited, isFalse);
+      expect(
+        exception.userMessage,
+        'Etkileşiminiz kaydedilemedi. '
+        'Lütfen tekrar deneyin.',
+      );
+    });
   });
 }

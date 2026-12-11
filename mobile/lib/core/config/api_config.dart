@@ -1,7 +1,8 @@
 class ApiConfig {
   ApiConfig._();
 
-  // Mock mode is enabled until the backend is ready.
+  // Mock mode is the default for standalone development and demonstrations.
+  // Set USE_MOCK=false to connect to the real backend REST API.
   static const bool useMock = bool.fromEnvironment(
     'USE_MOCK',
     defaultValue: true,

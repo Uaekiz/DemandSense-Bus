@@ -11,7 +11,7 @@ class MockDemandStore {
 
   final List<_ScoredEvent> _events = [];
 
-  final Map<String, DateTime> _cooldowns = {};
+  final Map<String, _LineContribution> _contributions = {};
 
   int _nextEventId = 1;
 
@@ -43,13 +43,43 @@ class MockDemandStore {
     return _nextEventId++;
   }
 
-  String _cooldownKey({required int userId, required InteractionEvent event}) {
-    return [
-      userId,
-      event.eventType.apiValue,
-      event.lineId,
-      event.stopId ?? '-',
-    ].join(':');
+  String _cooldownKey({required int userId, required int lineId}) {
+    return 'cooldown:$userId:LINE:$lineId';
+  }
+
+  _LineContribution? _getActiveContribution({
+    required int userId,
+    required int lineId,
+    required DateTime timestamp,
+  }) {
+    final key = _cooldownKey(userId: userId, lineId: lineId);
+
+    final contribution = _contributions[key];
+
+    if (contribution == null) {
+      return null;
+    }
+
+    if (!timestamp.isBefore(contribution.cooldownUntil)) {
+      _contributions.remove(key);
+
+      return null;
+    }
+
+    return contribution;
+  }
+
+  int getActivePoints({
+    required int userId,
+    required int lineId,
+    required DateTime timestamp,
+  }) {
+    return _getActiveContribution(
+          userId: userId,
+          lineId: lineId,
+          timestamp: timestamp,
+        )?.points ??
+        0;
   }
 
   DateTime? getCooldownUntil({
@@ -57,20 +87,35 @@ class MockDemandStore {
     required InteractionEvent event,
     required DateTime timestamp,
   }) {
-    final key = _cooldownKey(userId: userId, event: event);
+    return _getActiveContribution(
+      userId: userId,
+      lineId: event.lineId,
+      timestamp: timestamp,
+    )?.cooldownUntil;
+  }
 
-    final cooldownUntil = _cooldowns[key];
+  int getAwardablePoints({
+    required int userId,
+    required InteractionEvent event,
+    required DateTime timestamp,
+  }) {
+    final activePoints = getActivePoints(
+      userId: userId,
+      lineId: event.lineId,
+      timestamp: timestamp,
+    );
 
-    if (cooldownUntil == null) {
-      return null;
+    switch (event.eventType) {
+      case EventType.stopView:
+        if (event.dwellSeconds! < 3.0) {
+          return 0;
+        }
+
+        return activePoints == 0 ? 1 : 0;
+
+      case EventType.lineTracking:
+        return 3 - activePoints;
     }
-
-    if (!timestamp.isBefore(cooldownUntil)) {
-      _cooldowns.remove(key);
-      return null;
-    }
-
-    return cooldownUntil;
   }
 
   DateTime acceptEvent({
@@ -79,13 +124,38 @@ class MockDemandStore {
     required int points,
     required DateTime timestamp,
   }) {
+    final expectedPoints = getAwardablePoints(
+      userId: userId,
+      event: event,
+      timestamp: timestamp,
+    );
+
+    if (points <= 0 || points != expectedPoints) {
+      throw ArgumentError.value(
+        points,
+        'points',
+        'Invalid contribution for the active line state.',
+      );
+    }
+
+    final activePoints = getActivePoints(
+      userId: userId,
+      lineId: event.lineId,
+      timestamp: timestamp,
+    );
+
     final cooldownUntil = timestamp.add(cooldownDuration);
 
-    final key = _cooldownKey(userId: userId, event: event);
+    final key = _cooldownKey(userId: userId, lineId: event.lineId);
 
-    _cooldowns.removeWhere((_, until) => !timestamp.isBefore(until));
+    _contributions.removeWhere(
+      (_, contribution) => !timestamp.isBefore(contribution.cooldownUntil),
+    );
 
-    _cooldowns[key] = cooldownUntil;
+    _contributions[key] = _LineContribution(
+      points: activePoints + points,
+      cooldownUntil: cooldownUntil,
+    );
 
     _events.add(
       _ScoredEvent(lineId: event.lineId, points: points, timestamp: timestamp),
@@ -113,6 +183,13 @@ class MockDemandStore {
 
     return score;
   }
+}
+
+class _LineContribution {
+  final int points;
+  final DateTime cooldownUntil;
+
+  const _LineContribution({required this.points, required this.cooldownUntil});
 }
 
 class _ScoredEvent {

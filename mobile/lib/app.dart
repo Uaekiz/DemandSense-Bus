@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'core/config/app_constants.dart';
 import 'core/network/api_exception.dart';
 import 'core/theme/app_theme.dart';
+import 'core/dwell_timer.dart';
 
 import 'models/bus_line.dart';
 import 'models/bus_stop.dart';
@@ -14,18 +17,24 @@ import 'screens/login/login_screen.dart';
 import 'screens/lines/lines_screen.dart';
 import 'screens/line_detail/line_detail_screen.dart';
 import 'screens/stop_detail/stop_detail_screen.dart';
+import 'screens/session/session_startup_screen.dart';
+import 'screens/session/session_logout_screen.dart';
 
 import 'services/app_services.dart';
+import 'services/session_invalidation_source.dart';
 
 class DemandSenseApp extends StatefulWidget {
   final AppServices services;
 
   final bool isMockMode;
 
+  final DwellTimer Function()? dwellTimerFactory;
+
   const DemandSenseApp({
     super.key,
     required this.services,
     this.isMockMode = false,
+    this.dwellTimerFactory,
   });
 
   @override
@@ -41,6 +50,136 @@ class _DemandSenseAppState extends State<DemandSenseApp> {
 
   bool _isLoggingOut = false;
 
+  String? _logoutError;
+
+  bool _isRestoringSession = false;
+
+  String? _sessionRestoreError;
+
+  StreamSubscription<ApiException>? _sessionSubscription;
+
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  void initState() {
+    super.initState();
+
+    final authService = widget.services.auth;
+
+    if (authService is SessionInvalidationSource) {
+      _sessionSubscription = (authService as SessionInvalidationSource)
+          .sessionInvalidations
+          .listen(_onSessionInvalidated);
+    }
+
+    if (!widget.isMockMode) {
+      _restoreSession();
+    }
+  }
+
+  void _onSessionInvalidated(ApiException error) {
+    if (!mounted || _isLoggingOut) return;
+
+    final storageFailed = error.code == 'TOKEN_STORAGE_ERROR';
+
+    if (_currentUser == null && !(_isRestoringSession && storageFailed)) {
+      return;
+    }
+
+    _sessionVersion++;
+
+    setState(() {
+      _currentUser = null;
+      _isRestoringSession = false;
+      _sessionRestoreError = null;
+      _logoutError = storageFailed ? error.userMessage : null;
+    });
+
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+
+    final messenger = _messengerKey.currentState;
+
+    messenger?.clearSnackBars();
+
+    if (!storageFailed) {
+      messenger?.showSnackBar(SnackBar(content: Text(error.userMessage)));
+    }
+  }
+
+  Future<void> _restoreSession() async {
+    if (_isRestoringSession || _isLoggingOut || _logoutError != null) {
+      return;
+    }
+
+    final version = ++_sessionVersion;
+
+    setState(() {
+      _isRestoringSession = true;
+      _sessionRestoreError = null;
+    });
+
+    try {
+      final user = await widget.services.auth.getCurrentUser();
+
+      if (!mounted || version != _sessionVersion) return;
+
+      setState(() {
+        _currentUser = user;
+      });
+    } on ApiException catch (error) {
+      if (!mounted || version != _sessionVersion) return;
+
+      setState(() {
+        _currentUser = null;
+
+        if (error.code == 'TOKEN_STORAGE_ERROR') {
+          _logoutError = error.userMessage;
+          _sessionRestoreError = null;
+        } else {
+          _sessionRestoreError = error.isAuthenticationError
+              ? null
+              : error.userMessage;
+        }
+      });
+    } catch (_) {
+      if (!mounted || version != _sessionVersion) return;
+
+      setState(() {
+        _currentUser = null;
+
+        _sessionRestoreError =
+            'Oturumunuz kontrol edilemedi. '
+            'Lütfen tekrar deneyin.';
+      });
+    } finally {
+      if (mounted && version == _sessionVersion) {
+        setState(() {
+          _isRestoringSession = false;
+        });
+      }
+    }
+  }
+
+  void _returnToLogin() {
+    if (_isRestoringSession || _isLoggingOut) return;
+
+    _sessionVersion++;
+
+    setState(() {
+      _currentUser = null;
+      _sessionRestoreError = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_sessionSubscription?.cancel());
+
+    widget.services.dispose();
+
+    super.dispose();
+  }
+
   bool _isSessionActive(int version) {
     return mounted &&
         !_isLoggingOut &&
@@ -49,28 +188,54 @@ class _DemandSenseAppState extends State<DemandSenseApp> {
   }
 
   void _onLoginSuccess(User user) {
+    if (!mounted || _isLoggingOut || _logoutError != null) {
+      return;
+    }
+
     setState(() {
       _sessionVersion++;
       _currentUser = user;
+      _isRestoringSession = false;
+      _sessionRestoreError = null;
     });
   }
 
   Future<void> _logout() async {
-    if (_isLoggingOut) return;
+    if (!mounted || _isLoggingOut) return;
 
-    _isLoggingOut = true;
     _sessionVersion++;
+
+    setState(() {
+      _isLoggingOut = true;
+      _currentUser = null;
+      _isRestoringSession = false;
+      _sessionRestoreError = null;
+      _logoutError = null;
+    });
+
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+
+    _messengerKey.currentState?.clearSnackBars();
 
     try {
       await widget.services.auth.logout();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _logoutError = error.userMessage;
+      });
     } catch (_) {
-      // The local application session must still be closed.
+      if (!mounted) return;
+
+      setState(() {
+        _logoutError =
+            'Oturum bilgileri güvenli şekilde silinemedi. '
+            'Lütfen tekrar deneyin.';
+      });
     } finally {
       if (mounted) {
-        _navigatorKey.currentState?.popUntil((route) => route.isFirst);
-
         setState(() {
-          _currentUser = null;
           _isLoggingOut = false;
         });
       }
@@ -108,6 +273,7 @@ class _DemandSenseAppState extends State<DemandSenseApp> {
           line: line,
           stop: stop,
           demandService: widget.services.demand,
+          dwellTimer: widget.dwellTimerFactory?.call(),
           onViewCompleted: (event) {
             completedEvent ??= event;
           },
@@ -222,28 +388,46 @@ class _DemandSenseAppState extends State<DemandSenseApp> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildHome() {
+    if (_isLoggingOut || _logoutError != null) {
+      return SessionLogoutScreen(errorMessage: _logoutError, onRetry: _logout);
+    }
+    if (_isRestoringSession || _sessionRestoreError != null) {
+      return SessionStartupScreen(
+        errorMessage: _sessionRestoreError,
+        onRetry: _restoreSession,
+        onReturnToLogin: _returnToLogin,
+      );
+    }
+
     final user = _currentUser;
 
+    if (user == null) {
+      return LoginScreen(
+        authService: widget.services.auth,
+        onLoginSuccess: _onLoginSuccess,
+        isMockMode: widget.isMockMode,
+      );
+    }
+
+    return LinesScreen(
+      user: user,
+      transitService: widget.services.transit,
+      onLogout: _logout,
+      onLineSelected: _openLineDetail,
+      isMockMode: widget.isMockMode,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: _navigatorKey,
+      scaffoldMessengerKey: _messengerKey,
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: user == null
-          ? LoginScreen(
-              authService: widget.services.auth,
-              onLoginSuccess: _onLoginSuccess,
-              isMockMode: widget.isMockMode,
-            )
-          : LinesScreen(
-              user: user,
-              transitService: widget.services.transit,
-              onLogout: _logout,
-              onLineSelected: _openLineDetail,
-              isMockMode: widget.isMockMode,
-            ),
+      home: _buildHome(),
     );
   }
 }

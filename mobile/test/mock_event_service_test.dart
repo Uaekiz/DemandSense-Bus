@@ -146,31 +146,48 @@ void main() {
     expect(result.points, 1);
   });
 
-  test('Separates cooldowns by stop', () async {
+  test('Shares cooldown across different stops on the same line', () async {
     await login();
 
-    await eventService.submitEvent(stopView(4.2, stopId: 101));
+    final first = await eventService.submitEvent(stopView(4.2, stopId: 101));
 
-    final result = await eventService.submitEvent(stopView(4.2, stopId: 102));
+    final second = await eventService.submitEvent(stopView(4.2, stopId: 102));
 
-    expect(result.status, EventStatus.accepted);
-    expect(result.points, 1);
-    expect(store.getCurrentScore(1), 9);
+    expect(first.status, EventStatus.accepted);
+    expect(first.points, 1);
+
+    expect(second.status, EventStatus.suppressedCooldown);
+    expect(second.points, 0);
+    expect(second.eventId, isNull);
+    expect(second.cooldownUntil, isNull);
+    expect(second.retryAfterSeconds, 900);
+
+    expect(store.getCurrentScore(1), 8);
   });
 
-  test('Separates cooldowns by event type', () async {
-    await login();
+  test(
+    'Upgrades stop contribution to three points with line tracking',
+    () async {
+      await login();
 
-    await eventService.submitEvent(stopView(4.2));
+      final first = await eventService.submitEvent(stopView(4.2));
 
-    final result = await eventService.submitEvent(
-      InteractionEvent.lineTracking(lineId: 1),
-    );
+      final second = await eventService.submitEvent(
+        InteractionEvent.lineTracking(lineId: 1),
+      );
 
-    expect(result.status, EventStatus.accepted);
-    expect(result.points, 3);
-    expect(store.getCurrentScore(1), 11);
-  });
+      expect(first.status, EventStatus.accepted);
+      expect(first.points, 1);
+
+      expect(second.status, EventStatus.accepted);
+      expect(second.points, 2);
+      expect(second.eventId, isNotNull);
+      expect(second.eventId, isNot(first.eventId));
+      expect(second.retryAfterSeconds, isNull);
+
+      expect(store.getCurrentScore(1), 10);
+    },
+  );
 
   test('Rejects unknown line ID', () async {
     await login();
@@ -207,7 +224,7 @@ void main() {
     );
   });
 
-  test('Accepts all five approved pilot stop IDs', () async {
+  test('Validates all five pilot stops without inflating demand', () async {
     await login();
 
     for (final stopId in [100, 101, 102, 103, 104]) {
@@ -215,12 +232,19 @@ void main() {
         stopView(3.0, stopId: stopId),
       );
 
-      expect(result.status, EventStatus.accepted);
-      expect(result.eventId, isNotNull);
-      expect(result.points, 1);
+      if (stopId == 100) {
+        expect(result.status, EventStatus.accepted);
+        expect(result.eventId, isNotNull);
+        expect(result.points, 1);
+      } else {
+        expect(result.status, EventStatus.suppressedCooldown);
+        expect(result.eventId, isNull);
+        expect(result.points, 0);
+        expect(result.retryAfterSeconds, 900);
+      }
     }
 
-    expect(store.getCurrentScore(1), 12);
+    expect(store.getCurrentScore(1), 8);
   });
 
   test('Returns unique event IDs for short stop views', () async {
@@ -279,5 +303,252 @@ void main() {
     expect(repeatedView.status, EventStatus.suppressedCooldown);
     expect(repeatedView.retryAfterSeconds, 900);
     expect(store.getCurrentScore(1), 8);
+  });
+
+  test('Direct tracking suppresses subsequent stop views', () async {
+    await login();
+
+    final tracking = await eventService.submitEvent(
+      InteractionEvent.lineTracking(lineId: 1),
+    );
+
+    final view = await eventService.submitEvent(stopView(5.0));
+
+    expect(tracking.status, EventStatus.accepted);
+    expect(tracking.points, 3);
+
+    expect(view.status, EventStatus.suppressedCooldown);
+    expect(view.points, 0);
+    expect(view.eventId, isNull);
+
+    expect(store.getCurrentScore(1), 10);
+  });
+
+  test('Suppresses all eligible interactions after reaching cap', () async {
+    await login();
+
+    await eventService.submitEvent(stopView(4.0));
+
+    await eventService.submitEvent(InteractionEvent.lineTracking(lineId: 1));
+
+    final stopResult = await eventService.submitEvent(
+      stopView(5.0, stopId: 104),
+    );
+
+    final trackingResult = await eventService.submitEvent(
+      InteractionEvent.lineTracking(lineId: 1),
+    );
+
+    expect(stopResult.status, EventStatus.suppressedCooldown);
+    expect(stopResult.points, 0);
+
+    expect(trackingResult.status, EventStatus.suppressedCooldown);
+    expect(trackingResult.points, 0);
+
+    expect(store.getCurrentScore(1), 10);
+  });
+
+  test('Tracking upgrade refreshes the cooldown to 900 seconds', () async {
+    await login();
+
+    final first = await eventService.submitEvent(stopView(4.0));
+
+    now = now.add(const Duration(seconds: 600));
+
+    final upgrade = await eventService.submitEvent(
+      InteractionEvent.lineTracking(lineId: 1),
+    );
+
+    expect(upgrade.status, EventStatus.accepted);
+    expect(upgrade.points, 2);
+
+    expect(upgrade.cooldownUntil, now.add(const Duration(seconds: 900)));
+
+    expect(
+      upgrade.cooldownUntil!.difference(first.cooldownUntil!),
+      const Duration(seconds: 600),
+    );
+  });
+
+  test('Suppressed events do not extend cooldown duration', () async {
+    await login();
+
+    await eventService.submitEvent(stopView(4.0));
+
+    now = now.add(const Duration(seconds: 300));
+
+    final firstRepeat = await eventService.submitEvent(
+      stopView(4.0, stopId: 102),
+    );
+
+    expect(firstRepeat.retryAfterSeconds, 600);
+
+    now = now.add(const Duration(seconds: 300));
+
+    final secondRepeat = await eventService.submitEvent(
+      stopView(4.0, stopId: 103),
+    );
+
+    expect(secondRepeat.retryAfterSeconds, 300);
+    expect(store.getCurrentScore(1), 8);
+  });
+
+  test('Short stop views do not extend active cooldown', () async {
+    await login();
+
+    await eventService.submitEvent(stopView(4.0));
+
+    now = now.add(const Duration(seconds: 400));
+
+    final shortView = await eventService.submitEvent(stopView(2.9));
+
+    expect(shortView.status, EventStatus.notEligible);
+    expect(shortView.points, 0);
+    expect(shortView.eventId, isNotNull);
+    expect(shortView.cooldownUntil, isNull);
+
+    final repeatedView = await eventService.submitEvent(stopView(4.0));
+
+    expect(repeatedView.status, EventStatus.suppressedCooldown);
+    expect(repeatedView.retryAfterSeconds, 500);
+  });
+
+  test('Suppresses eligible stop views at 899 seconds', () async {
+    await login();
+
+    await eventService.submitEvent(stopView(4.0));
+
+    now = now.add(const Duration(seconds: 899));
+
+    final result = await eventService.submitEvent(stopView(4.0, stopId: 102));
+
+    expect(result.status, EventStatus.suppressedCooldown);
+    expect(result.points, 0);
+    expect(result.retryAfterSeconds, 1);
+  });
+
+  test('Accepts a fresh contribution at exactly 900 seconds', () async {
+    await login();
+
+    await eventService.submitEvent(InteractionEvent.lineTracking(lineId: 1));
+
+    now = now.add(const Duration(seconds: 900));
+
+    final result = await eventService.submitEvent(stopView(3.0, stopId: 103));
+
+    expect(result.status, EventStatus.accepted);
+    expect(result.points, 1);
+
+    expect(result.cooldownUntil, now.add(const Duration(seconds: 900)));
+
+    expect(store.getCurrentScore(1), 1);
+  });
+
+  test('Late upgrade prevents a new contribution at original expiry', () async {
+    await login();
+
+    await eventService.submitEvent(stopView(4.0));
+
+    now = now.add(const Duration(seconds: 899));
+
+    final upgrade = await eventService.submitEvent(
+      InteractionEvent.lineTracking(lineId: 1),
+    );
+
+    expect(upgrade.points, 2);
+
+    now = now.add(const Duration(seconds: 1));
+
+    final repeated = await eventService.submitEvent(
+      InteractionEvent.lineTracking(lineId: 1),
+    );
+
+    expect(repeated.status, EventStatus.suppressedCooldown);
+    expect(repeated.points, 0);
+    expect(repeated.retryAfterSeconds, 899);
+
+    expect(store.getCurrentScore(1), 2);
+
+    now = now.add(const Duration(seconds: 899));
+
+    final fresh = await eventService.submitEvent(
+      InteractionEvent.lineTracking(lineId: 1),
+    );
+
+    expect(fresh.status, EventStatus.accepted);
+    expect(fresh.points, 3);
+    expect(store.getCurrentScore(1), 3);
+  });
+
+  test('Concurrent stop views award at most one point', () async {
+    await login();
+
+    final results = await Future.wait(
+      [100, 101, 102, 103, 104].map(
+        (stopId) => eventService.submitEvent(stopView(4.0, stopId: stopId)),
+      ),
+    );
+
+    final totalPoints = results.fold<int>(
+      0,
+      (total, result) => total + result.points,
+    );
+
+    expect(totalPoints, 1);
+
+    expect(
+      results.where((result) => result.status == EventStatus.accepted),
+      hasLength(1),
+    );
+
+    expect(store.getCurrentScore(1), 8);
+  });
+
+  test('Concurrent mixed interactions never exceed three points', () async {
+    await login();
+
+    final results = await Future.wait([
+      for (final stopId in [100, 101, 102, 103, 104])
+        eventService.submitEvent(stopView(4.0, stopId: stopId)),
+      for (var i = 0; i < 10; i++)
+        eventService.submitEvent(InteractionEvent.lineTracking(lineId: 1)),
+    ]);
+
+    final totalPoints = results.fold<int>(
+      0,
+      (total, result) => total + result.points,
+    );
+
+    expect(totalPoints, 3);
+
+    expect(store.getCurrentScore(1), 10);
+  });
+
+  test('Concurrent upgrades award only two additional points', () async {
+    await login();
+
+    await eventService.submitEvent(stopView(4.0));
+
+    final results = await Future.wait(
+      List.generate(
+        10,
+        (_) =>
+            eventService.submitEvent(InteractionEvent.lineTracking(lineId: 1)),
+      ),
+    );
+
+    final totalPoints = results.fold<int>(
+      0,
+      (total, result) => total + result.points,
+    );
+
+    expect(totalPoints, 2);
+
+    expect(
+      results.where((result) => result.status == EventStatus.accepted),
+      hasLength(1),
+    );
+
+    expect(store.getCurrentScore(1), 10);
   });
 }

@@ -62,6 +62,10 @@ class ApiException implements Exception {
       case 'RATE_LIMITED':
         return 'Çok fazla istek gönderildi. Lütfen biraz bekleyin.';
 
+      case 'EVENT_NOT_SAVED':
+        return 'Etkileşiminiz kaydedilemedi. '
+            'Lütfen tekrar deneyin.';
+
       case 'COOLDOWN_UNAVAILABLE':
         return 'İşlem şu anda gerçekleştirilemiyor. '
             'Lütfen daha sonra tekrar deneyin.';
@@ -69,8 +73,15 @@ class ApiException implements Exception {
       case 'NETWORK_ERROR':
         return 'Bağlantı kurulamadı. İnternet bağlantınızı kontrol edin.';
 
+      case 'INVALID_RESPONSE':
+        return 'Sunucudan geçersiz bir yanıt alındı.';
+
       case 'REQUEST_TIMEOUT':
         return 'İstek zaman aşımına uğradı. Lütfen tekrar deneyin.';
+
+      case 'TOKEN_STORAGE_ERROR':
+        return 'Güvenli oturum depolamasında bir sorun oluştu. '
+            'Lütfen tekrar deneyin.';
 
       case 'REQUEST_CANCELLED':
         return 'İşlem iptal edildi.';

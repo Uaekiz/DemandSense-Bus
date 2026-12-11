@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:demandsense_bus/app.dart';
 
 import 'package:demandsense_bus/core/network/api_exception.dart';
+import 'package:demandsense_bus/core/dwell_timer.dart';
 
 import 'package:demandsense_bus/models/demand_result.dart';
 import 'package:demandsense_bus/models/event_response.dart';
@@ -96,7 +97,10 @@ class TestEnvironment {
     );
   }
 
-  Widget buildApp({EventService? overrideEventService}) {
+  Widget buildApp({
+    EventService? overrideEventService,
+    DwellTimer Function()? dwellTimerFactory,
+  }) {
     return DemandSenseApp(
       services: AppServices(
         auth: authService,
@@ -105,6 +109,7 @@ class TestEnvironment {
         events: overrideEventService ?? eventService,
       ),
       isMockMode: true,
+      dwellTimerFactory: dwellTimerFactory,
     );
   }
 }
@@ -115,7 +120,16 @@ Future<void> openLine(
   EventService? overrideEventService,
 }) async {
   await tester.pumpWidget(
-    environment.buildApp(overrideEventService: overrideEventService),
+    environment.buildApp(
+      overrideEventService: overrideEventService,
+      dwellTimerFactory: () {
+        final startedAt = tester.binding.clock.now();
+
+        return DwellTimer(
+          now: () => tester.binding.clock.now().difference(startedAt),
+        );
+      },
+    ),
   );
 
   await tester.pumpAndSettle();
@@ -164,8 +178,8 @@ Future<void> tapTrackingButton(WidgetTester tester) async {
   await tester.pump();
 }
 
-Future<void> openPilotStop(WidgetTester tester) async {
-  final stop = find.byKey(const ValueKey('stop_tile_101'));
+Future<void> openPilotStop(WidgetTester tester, {int stopId = 101}) async {
+  final stop = find.byKey(ValueKey('stop_tile_$stopId'));
 
   await tester.scrollUntilVisible(
     stop,
@@ -651,5 +665,122 @@ void main() {
     expect(find.text('Giriş yap'), findsNothing);
 
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('Browsing different stops increases demand only once', (
+    tester,
+  ) async {
+    final environment = TestEnvironment();
+
+    await openLine(tester, environment);
+
+    expect(find.text('Normalden sakin'), findsOneWidget);
+
+    await openPilotStop(tester, stopId: 101);
+
+    await tester.pump(const Duration(seconds: 4));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(environment.store.getCurrentScore(1), 8);
+    expect(find.text('Normal'), findsOneWidget);
+
+    await openPilotStop(tester, stopId: 102);
+
+    await tester.pump(const Duration(seconds: 4));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(environment.eventService.events, hasLength(2));
+
+    expect(environment.eventService.events[0].stopId, 101);
+    expect(environment.eventService.events[1].stopId, 102);
+
+    for (final event in environment.eventService.events) {
+      expect(event.dwellSeconds!, greaterThanOrEqualTo(3.0));
+    }
+
+    expect(environment.store.getCurrentScore(1), 8);
+    expect(find.text('Normal'), findsOneWidget);
+  });
+
+  testWidgets('Tracking after stop view adds only two demand points', (
+    tester,
+  ) async {
+    final environment = TestEnvironment(initialScore: 10);
+
+    await openLine(tester, environment);
+
+    expect(find.text('Normal'), findsOneWidget);
+
+    await openPilotStop(tester);
+
+    await tester.pump(const Duration(seconds: 4));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(environment.store.getCurrentScore(1), 11);
+    expect(find.text('Normal'), findsOneWidget);
+
+    await tapTrackingButton(tester);
+    await tester.pumpAndSettle();
+
+    expect(environment.eventService.events, hasLength(2));
+
+    expect(environment.eventService.events[0].eventType, EventType.stopView);
+
+    expect(
+      environment.eventService.events[1].eventType,
+      EventType.lineTracking,
+    );
+
+    expect(environment.store.getCurrentScore(1), 13);
+
+    expect(find.text('Normalden yoğun'), findsOneWidget);
+
+    expect(find.text('Hat takip isteğiniz kaydedildi.'), findsOneWidget);
+  });
+
+  testWidgets('Browsing remains available after reaching contribution cap', (
+    tester,
+  ) async {
+    final environment = TestEnvironment();
+
+    await openLine(tester, environment);
+
+    await tapTrackingButton(tester);
+    await tester.pumpAndSettle();
+
+    expect(environment.store.getCurrentScore(1), 10);
+
+    await openPilotStop(tester, stopId: 101);
+
+    await tester.pump(const Duration(seconds: 4));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(environment.store.getCurrentScore(1), 10);
+
+    await openPilotStop(tester, stopId: 103);
+
+    await tester.pump(const Duration(seconds: 4));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(environment.eventService.events, hasLength(3));
+    for (final event in environment.eventService.events.skip(1)) {
+      expect(event.eventType, EventType.stopView);
+      expect(event.dwellSeconds!, greaterThanOrEqualTo(3.0));
+    }
+
+    expect(environment.store.getCurrentScore(1), 10);
+
+    expect(find.text('Hat detayı'), findsOneWidget);
+    expect(find.text('Normal'), findsOneWidget);
   });
 }
