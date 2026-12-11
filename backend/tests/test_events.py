@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from redis import Redis
 from redis.exceptions import RedisError
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, event, func, select
 
 from app.core.config import get_settings
 from app.core.rate_limit import rate_limit_key
@@ -30,9 +30,15 @@ AUTH = {"Authorization": f"Bearer {create_access_token(USER_ID, 'user')}"}
 
 client = TestClient(app)
 
-# Highest event id before the current test. Assertions only count newer events, so rows
-# left by manual testing (e.g. in /docs) do not change the results.
-_events_before_test = {"last_id": 0}
+# Ids of the events inserted by the current test (the app runs in this process through
+# TestClient). Assertions count and cleanup deletes only these rows, so events written by
+# anything else meanwhile (manual testing in /docs, the mobile app, a simulation) are neither
+# counted nor deleted.
+_created_event_ids: list[int] = []
+
+
+def _record_insert(_mapper, _connection, target: InteractionEvent) -> None:
+    _created_event_ids.append(target.id)
 
 
 def _redis() -> Redis:
@@ -52,14 +58,18 @@ def clean_state():
         redis.delete(COOLDOWN_KEY, f"cooldown:{USER_ID}:LINE:999", rate_limit_key(USER_ID))
 
     reset_redis()
-    with SessionLocal() as db:
-        last_id = db.scalar(select(func.coalesce(func.max(InteractionEvent.id), 0)))
-    _events_before_test["last_id"] = last_id
-    yield redis
-    reset_redis()
-    with SessionLocal() as db:
-        db.execute(delete(InteractionEvent).where(InteractionEvent.id > last_id))
-        db.commit()
+    _created_event_ids.clear()
+    event.listen(InteractionEvent, "after_insert", _record_insert)
+    try:
+        yield redis
+    finally:
+        event.remove(InteractionEvent, "after_insert", _record_insert)
+        reset_redis()
+        if _created_event_ids:
+            with SessionLocal() as db:
+                db.execute(delete(InteractionEvent).where(InteractionEvent.id.in_(_created_event_ids)))
+                db.commit()
+        _created_event_ids.clear()
 
 
 def post_event(body: dict, headers: dict = AUTH):
@@ -83,7 +93,7 @@ def total_points() -> int:
     with SessionLocal() as db:
         return db.scalar(
             select(func.coalesce(func.sum(InteractionEvent.points), 0)).where(
-                InteractionEvent.id > _events_before_test["last_id"],
+                InteractionEvent.id.in_(_created_event_ids),
                 InteractionEvent.user_id == USER_ID,
                 InteractionEvent.line_id == LINE_ID,
                 InteractionEvent.status == "ACCEPTED",
