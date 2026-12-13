@@ -50,3 +50,34 @@ def test_calculate_ratio_returns_an_unrounded_decimal():
 
     assert isinstance(ratio, Decimal)
     assert ratio == Decimal("0.799")
+
+@pytest.mark.parametrize(
+    ("current_score", "baseline_score", "expected_category", "expected_ratio"),
+    [
+        (799999, 1000000, "QUIETER", 0.799999),
+        (800001, 1000000, "NORMAL", 0.800001),
+        (1199999, 1000000, "NORMAL", 1.199999),
+        (1200001, 1000000, "BUSIER", 1.200001),
+        (10, -10, "INSUFFICIENT_DATA", None),
+        (10, Decimal("NaN"), "INSUFFICIENT_DATA", None),
+        (10, Decimal("Infinity"), "INSUFFICIENT_DATA", None),
+        (10, Decimal("-Infinity"), "INSUFFICIENT_DATA", None),
+    ],
+)
+def test_baseline_precise_boundary_and_invalid_values(
+    current_score,
+    baseline_score,
+    expected_category,
+    expected_ratio,
+):
+    """Verify precise category thresholds and unusable baselines."""
+
+    result = BaselineEvaluator.compareScores(
+        current_score,
+        baseline_score,
+    )
+
+    assert result == DemandComparison(
+        category=expected_category,
+        ratio=expected_ratio,
+    )
