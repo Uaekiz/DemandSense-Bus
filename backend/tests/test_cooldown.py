@@ -1,3 +1,4 @@
+from os import getenv
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from shutil import which
@@ -15,34 +16,92 @@ from app.services.cooldown import CooldownManager, CooldownResult
 from app.services.scoring import ScoringEngine
 
 
+
 @pytest.fixture
 def redis_client():
+    """Use an isolated Docker Redis or a temporary local Redis server."""
+
+    test_url = getenv("DEMANDSENSE_TEST_REDIS_URL")
+
+    if test_url:
+        # Only allow our dedicated test container and database.
+        allowed_url = "redis://127.0.0.1:6380/15"
+
+        if test_url != allowed_url:
+            pytest.fail(
+                "Only the dedicated Redis test database is allowed."
+            )
+
+        client = Redis.from_url(
+            test_url,
+            decode_responses=True,
+        )
+
+        try:
+            if not client.ping():
+                pytest.fail("Dedicated test Redis is unavailable")
+
+            # Clear only database 15 of the dedicated test Redis.
+            client.flushdb()
+
+            yield client
+
+        finally:
+            client.flushdb()
+            client.close()
+
+        return
+
+    # Original behavior for environments with redis-server installed.
     executable = which("redis-server")
+
     if executable is None:
-        pytest.skip("redis-server is required to verify the cooldown script")
+        pytest.skip(
+            "redis-server is required, or set "
+            "DEMANDSENSE_TEST_REDIS_URL"
+        )
 
     with socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
+
     with Popen(
-        [executable, "--bind", "127.0.0.1", "--port", str(port), "--save", ""]
+        [
+            executable,
+            "--bind", "127.0.0.1",
+            "--port", str(port),
+            "--save", "",
+        ]
     ) as process:
-        client = Redis(host="127.0.0.1", port=port, decode_responses=True)
+
+        client = Redis(
+            host="127.0.0.1",
+            port=port,
+            decode_responses=True,
+        )
+
         try:
             deadline = monotonic() + 5
+
             while monotonic() < deadline:
                 if process.poll() is not None:
                     pytest.fail("Test Redis exited during startup")
+
                 with suppress(ConnectionError):
                     if client.ping():
                         break
+
                 sleep(0.02)
+
             else:
                 pytest.fail("Test Redis did not start")
+
             yield client
+
         finally:
             client.close()
             process.terminate()
+
 
 
 def test_short_stop_view_skips_redis():
@@ -143,3 +202,92 @@ def test_invalid_redis_state_prevents_scoring(redis_client, value, expiry):
 
     assert error.value.status_code == 503
     assert error.value.code == "COOLDOWN_UNAVAILABLE"
+
+def test_cooldown_boundary_899_vs_900_seconds(redis_client):
+    """A contribution is blocked before expiry and allowed after expiry."""
+
+    manager = CooldownManager(redis_client)
+
+    user_id = 901
+    line_id = 1
+    key = f"cooldown:{user_id}:LINE:{line_id}"
+
+    # First eligible event starts the 900-second cooldown.
+    first = manager.setCooldown(
+        user_id=user_id,
+        line_id=line_id,
+        eligible_points=1,
+    )
+
+    assert first.points == 1
+    assert redis_client.get(key) == "1"
+
+    # Simulate 899 seconds elapsed: 1 second remains.
+    assert redis_client.pexpire(key, 1000)
+
+    before_expiry = manager.setCooldown(
+        user_id=user_id,
+        line_id=line_id,
+        eligible_points=1,
+    )
+
+    assert before_expiry.points == 0
+    assert before_expiry.retry_after_seconds == 1
+
+    # Simulate the key having expired at 900 seconds.
+    redis_client.delete(key)
+
+    after_expiry = manager.setCooldown(
+        user_id=user_id,
+        line_id=line_id,
+        eligible_points=1,
+    )
+
+    assert after_expiry.points == 1
+    assert redis_client.get(key) == "1"
+    assert 0 < redis_client.ttl(key) <= 900
+
+
+def test_ineligible_stop_view_does_not_refresh_cooldown(redis_client):
+    """A stop view shorter than 3 seconds must not refresh Redis TTL."""
+
+    manager = CooldownManager(redis_client)
+
+    user_id = 902
+    line_id = 1
+    key = f"cooldown:{user_id}:LINE:{line_id}"
+
+    first = manager.setCooldown(
+        user_id=user_id,
+        line_id=line_id,
+        eligible_points=1,
+    )
+
+    assert first.points == 1
+
+    # Simulate an existing cooldown with 30 seconds remaining.
+    assert redis_client.pexpire(key, 30_000)
+
+    ttl_before = redis_client.pttl(key)
+
+    # 2.999 seconds is below the eligibility threshold.
+    points = ScoringEngine.calculatePoints(
+        "STOP_VIEW",
+        2.999,
+    )
+
+    assert points == 0
+
+    result = manager.setCooldown(
+        user_id=user_id,
+        line_id=line_id,
+        eligible_points=points,
+    )
+
+    assert result.points == 0
+    assert redis_client.get(key) == "1"
+
+    ttl_after = redis_client.pttl(key)
+
+    # The cooldown must not restart from 900 seconds.
+    assert 0 < ttl_after <= ttl_before
