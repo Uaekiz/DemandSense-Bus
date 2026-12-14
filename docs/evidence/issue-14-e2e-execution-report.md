@@ -24,7 +24,7 @@
 
 |---|---|---|---|
 
-| ST-01 | End-to-End Passenger Workflow | Partially Passed | Authentication, line/stop retrieval, event submission and demand API were verified. Flutter UI workflow was not executed. |
+| ST-01 | End-to-End Passenger Workflow | Partially Passed | Authentication, line/stop retrieval, event submission, demand API and manual Flutter UI navigation were verified. Client-side dwell measurement remains unverified. |
 
 | ST-02 | Twenty-User Synthetic Demand Simulation | Partially Passed | Twenty synthetic events were persisted and the BUSIER classification was verified through the demand API. Events were inserted directly into PostgreSQL rather than submitted through the API. |
 
@@ -120,7 +120,20 @@ Observed demand response after the event:
 
 
 
-**Limitation:** The complete passenger workflow was not executed through the Flutter UI. Client-side dwell measurement, navigation and displayed demand indicator remain unverified in this execution.
+**Flutter UI validation (manual):**
+
+The Flutter application was launched in Chrome using `flutter run -d chrome`.
+
+The following UI operations were manually observed:
+
+1. The application launched without a visible runtime error.
+2. Passenger demo account login succeeded.
+3. The `19K` line and its stop list were displayed.
+4. The demand indicator was visible in the passenger interface.
+5. The user selected `Mühendislik Fakültesi` stop and waited.
+6. After navigating away and returning to the stop, the displayed demand category was observed to have changed from `QUIETER` to `NORMAL`.
+
+**Limitation:** The UI navigation and demand indicator were manually observed, but no visible countdown or dwell timer was found. The client-side dwell measurement was therefore not independently verified, and the manually observed UI behavior is not treated as proof that the API event with a 3-second dwell value originated from the Flutter client.
 
 
 
@@ -430,8 +443,9 @@ ST-04 passed within the tested scope. ST-01, ST-02, ST-03 and ST-05 were partial
 
 
 
-The results distinguish automated tests, direct database seeding, live API checks and UI-level verification. No unexecuted mobile workflow or live Redis concurrency check is reported as passed.
+The results distinguish automated tests, direct database seeding, live API checks and UI-level verification.
 
+The Flutter passenger interface was manually exercised, but client-side dwell measurement and live Redis concurrency behavior were not independently verified. No unexecuted test is reported as passed.
 
 
 **Final assessment:** Issue #14 has substantial verified execution evidence, but complete end-to-end passenger acceptance and the remaining live integration checks require further validation.
