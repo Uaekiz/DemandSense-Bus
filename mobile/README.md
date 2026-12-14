@@ -170,6 +170,37 @@ backend demo account.
 The backend account must exist before signing in through real API mode.
 The credentials are intended only for development and demonstrations.
 
+### Separate admin web entry point
+
+From `mobile/`, resolve the committed dependencies with
+`flutter pub get --enforce-lockfile`. The acceptance SDK was Flutter 3.50.1
+with Dart 3.14.0. For a passenger session against the local backend:
+
+```powershell
+flutter run -d chrome -t lib/main.dart --dart-define=USE_MOCK=false --dart-define=API_BASE_URL=http://localhost:8000/api/v1
+```
+
+For the admin web bundle:
+
+```powershell
+flutter build web --release -t lib/admin_main.dart
+```
+
+Use separate output directories when retaining both bundles. Serve the admin
+bundle through a trusted web origin that proxies `/api/v1` to the opt-in
+simulation API. With no `API_BASE_URL` override, the admin build uses the
+page's origin plus `/api/v1`. Serve through HTTP on loopback or HTTPS for
+shared deployment. Start with the
+[backend runtime instructions](../backend/README.md#optional-isolated-admin-simulation-runtime).
+
+The admin signs in with the API and checks the current role with
+`GET /auth/me`. JWT storage is in memory. Sign-out and reload discard the
+browser session, while an issued token remains subject to server-side
+expiry. A browser reload cannot cancel a dispatched run. A 429 can start a
+countdown from a valid `Retry-After` value. An unknown outcome requires
+operator review before any fresh run. See the
+[API contract](../docs/API_Contract.md#6-admin--test-endpoints-12).
+
 ## Project Structure
 
 ```text

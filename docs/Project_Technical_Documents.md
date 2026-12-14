@@ -1231,4 +1231,84 @@ Before final validation, this section will be updated with:
 5. Available coverage measurements.
 6. Remaining limitations and unresolved issues.
 
-**Current Conclusion:** The initial test documentation has been prepared. Test execution evidence and final verification results remain pending.
+**Current Conclusion:** Backend, frontend, access/abuse (`#18`), and isolated admin simulation (`#12`) verification results are consolidated in §4.8 below; final project-wide E2E wrap-up (`#14`, `#16`) remains tracked separately.
+
+## 4.8 Issue #12 Delivery Evidence
+
+Refs #12, #16 and #20. The verified implementation was delivered on
+`feat/admin-test-panel` at commit
+`2bb9f9a673de9d575fca32422986c4f4db21284d`. This section records evidence
+for that delivery and updates the preliminary execution status in §4.7.
+
+### Architecture and requirements
+
+The passenger Flutter app calls the FastAPI transit, event and demand
+endpoints. The separate admin Flutter web app signs in through the same API
+and uses a memory-only session. Its simulation request goes through
+admin-role and rate-limit checks to the loopback manager over a signed
+transport. The manager tracks ownership and release in SQLite; it
+provisions and verifies a disposable PostgreSQL, Redis and runner for
+each run. The runner seeds its selected fixture, calls the shared scoring
+and cooldown logic and returns snapshots and event outcomes. The UI
+renders the API's scores, categories and event filters. See the
+[setup guide](../README.md#local-development-setup) and
+[admin API contract](API_Contract.md#6-admin--test-endpoints-12).
+
+| Requirement | Evidence for this delivery |
+|---|---|
+| AC1 / FR-01–06 | Separate passenger build and frontend regression; live admin sign-in, role verification and sign-out. The six-run matrix covers the admin workflow. |
+| AC2–AC3 / FR-07–13 | Backend regression and live synthetic events. Every live run accepted each active participant once and recorded one duplicate suppressed by cooldown. |
+| AC4 / FR-19–20 | Both fixture profiles ran all three scenarios. Each Busier run used 20 active synthetic participants and changed the category to BUSIER. |
+| AC5 / FR-14–18 | Backend classification and baseline tests cover boundaries and missing/zero baselines. See the observed fixture ratios below. |
+| AC6 / authentication and request limits | Backend role and validation tests plus live admin access and rate-limit checks. See the isolation and evidence controls below. |
+| AC7 / installation and delivery | Setup, usage, test evidence and limitations are documented. Standard local clean-setup rehearsal (`docker compose down -v` -> `up -d` -> `alembic upgrade head` -> `seed` -> `seed_users` -> `pytest`) was verified; a fresh install of the optional isolated Docker manager runtime, project demonstration and final release tag remain outside this record. |
+
+### Automated and browser execution
+
+| Evidence record | Verified result |
+|---|---|
+| `ds158-frontend-regression-20261213223855` | 507 Flutter tests passed. The existing passenger and admin release builds were reused for subsequent acceptance. |
+| `ds162-backend-regression-20261213230003-retry` | 305 pytest tests passed, 0 failed, 0 skipped, 0 errors; one BlockingPortal warning. |
+| `ds167-live-acceptance-20261213231539` | Six real Chrome runs on the admin release bundle. Each POST returned HTTP 200, UI results matched the API, and event filters and Run ID copy were verified. |
+| `ds168-final-cleanup-20261214022229` and its `-live-final` follow-up | Controlled cleanup removed 21 verified containers, from 123 to 102. Source integrity matched all 275 recorded SHA256 digests. |
+
+The backend and frontend regressions ran separately. The duration below
+is the recorded browser HTTP round-trip, including provisioning and
+cleanup, measured in seconds.
+
+| Fixture | Scenario | Baseline | Score before → after | Ratio before → after | Category before → after | Participants | Accepted / suppressed | HTTP seconds |
+|---|---|---:|---:|---:|---|---:|---:|---:|
+| PDF | Quieter | 20 | 10 → 17 | 0.50 → 0.85 | QUIETER → NORMAL | 7 | 7 / 1 | 12.765 |
+| PDF | Normal | 20 | 10 → 20 | 0.50 → 1.00 | QUIETER → NORMAL | 10 | 10 / 1 | 11.625 |
+| PDF | Busier | 20 | 10 → 30 | 0.50 → 1.50 | QUIETER → BUSIER | 20 | 20 / 1 | 13.250 |
+| Markdown | Quieter | 10 | 0 → 7 | 0.00 → 0.70 | QUIETER → QUIETER | 7 | 7 / 1 | 13.250 |
+| Markdown | Normal | 10 | 0 → 10 | 0.00 → 1.00 | QUIETER → NORMAL | 10 | 10 / 1 | 12.437 |
+| Markdown | Busier | 10 | 0 → 20 | 0.00 → 2.00 | QUIETER → BUSIER | 20 | 20 / 1 | 11.219 |
+
+- [PDF Quieter result and score comparison](evidence/pdf-quieter-result.png)
+- [Markdown Busier result and event filters](evidence/markdown-busier-events.png)
+
+### Isolation, cleanup and limitations
+
+- Live acceptance verified the dedicated infrastructure identities and
+  excluded development ports. The API and worker had no Docker socket
+  mounts. Each worker used isolated connectivity and a read-only source
+  mount. All six archived responses matched their worker results, the
+  recorded evidence hashes verified, and the ledger released each run
+  after confirmed cleanup. All 18 per-run containers were verified absent.
+- The later cleanup removed 19 successful regression containers and the
+  two live acceptance data services. Development, Agri and other project
+  containers were preserved, along with volume, network and image
+  inventories. The historical `ds144` runner timed out on normal shutdown
+  and was still running at the follow-up check. Its group was retained.
+- Offline browser console health was not fully established. Chrome
+  recorded three runtime exceptions. Acceptance mapped CanvasKit and a
+  font locally, while external fallback font requests were blocked and
+  some glyphs in the captures are visibly affected.
+- Narrator and live evidence tamper injection were not exercised. PDF
+  Quieter describes the selected scenario. Its actual outcome was NORMAL
+  because 17/20 produces a ratio of 0.85.
+- Unknown outcomes can require manual reconciliation. Preserve the
+  ledger, archive and exact resource ownership until execution and
+  cleanup are resolved. Follow the
+  [operator recovery procedure](../backend/README.md#troubleshooting-and-recovery).
