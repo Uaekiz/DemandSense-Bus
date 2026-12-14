@@ -186,6 +186,7 @@ and [live evidence](../docs/Project_Technical_Documents.md#48-issue-12-delivery-
   `docker rm <exact-container-id>`. Preserve failed, paused, unknown and
   shared resources. Avoid force removal, prune and broad Compose teardown.
 
-The commands above document the implemented interface. The recorded live
-acceptance used prepared isolated inputs, and this documentation pass did
-not rehearse a fresh installation.
+The commands above document the implemented interface. Standard local Docker
+Compose setup and seeding were rehearsed from a clean database; the optional
+isolated Docker manager workflow above was verified against prepared isolated
+inputs rather than a fresh host rehearsal.

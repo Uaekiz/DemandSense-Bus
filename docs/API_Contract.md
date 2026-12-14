@@ -45,6 +45,8 @@ All errors use the same shape so the mobile app can show one generic error handl
 | 429 | `RATE_LIMITED` | Too many requests; response includes `Retry-After` header (NFR-02) |
 | 503 | `COOLDOWN_UNAVAILABLE` | Redis is down; event is not scored (NFR-05 safe failure) |
 | 503 | `EVENT_NOT_SAVED` | Event could not be saved to PostgreSQL; cooldown is rolled back so the client may retry |
+| 503 | `RATE_LIMIT_UNAVAILABLE` | Admin simulation rate-limit store (Redis) is unavailable (Section 6.1) |
+| 503 | `SIMULATION_WORKER_UNAVAILABLE` / `SIMULATION_ISOLATION_FAILED` / `SIMULATION_FAILED` | Isolated admin simulation dispatch disabled, unavailable, or unverifiable (Section 6.1) |
 
 ---
 

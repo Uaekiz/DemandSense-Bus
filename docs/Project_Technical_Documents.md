@@ -1231,7 +1231,7 @@ Before final validation, this section will be updated with:
 5. Available coverage measurements.
 6. Remaining limitations and unresolved issues.
 
-**Current Conclusion:** The initial test documentation has been prepared. Test execution evidence and final verification results remain pending.
+**Current Conclusion:** Backend, frontend, access/abuse (`#18`), and isolated admin simulation (`#12`) verification results are consolidated in §4.8 below; final project-wide E2E wrap-up (`#14`, `#16`) remains tracked separately.
 
 ## 4.8 Issue #12 Delivery Evidence
 
@@ -1261,7 +1261,7 @@ renders the API's scores, categories and event filters. See the
 | AC4 / FR-19–20 | Both fixture profiles ran all three scenarios. Each Busier run used 20 active synthetic participants and changed the category to BUSIER. |
 | AC5 / FR-14–18 | Backend classification and baseline tests cover boundaries and missing/zero baselines. See the observed fixture ratios below. |
 | AC6 / authentication and request limits | Backend role and validation tests plus live admin access and rate-limit checks. See the isolation and evidence controls below. |
-| AC7 / installation and delivery | Setup, usage, test evidence and limitations are documented. A fresh installation rehearsal, project demonstration and final release tag remain outside this record. |
+| AC7 / installation and delivery | Setup, usage, test evidence and limitations are documented. Standard local clean-setup rehearsal (`docker compose down -v` -> `up -d` -> `alembic upgrade head` -> `seed` -> `seed_users` -> `pytest`) was verified; a fresh install of the optional isolated Docker manager runtime, project demonstration and final release tag remain outside this record. |
 
 ### Automated and browser execution
 

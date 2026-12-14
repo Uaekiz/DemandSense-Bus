@@ -105,8 +105,7 @@ generated value. Defaults include `JWT_ALGORITHM=HS256`,
 `JWT_EXPIRE_MINUTES=60`, `APP_TIMEZONE=Europe/Istanbul`,
 `API_PREFIX=/api/v1` and `RATE_LIMIT_PER_MINUTE=60`.
 The Compose file publishes ports on the host. Use it on an isolated
-development machine and check for collisions before starting it. The
-optional Compose override uses PostgreSQL port 55432 on loopback.
+development machine and check for collisions before starting it.
 
 The PostgreSQL port in `DATABASE_URL` must match the
 port exposed by your local Docker configuration.

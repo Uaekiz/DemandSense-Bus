@@ -27,15 +27,21 @@ from app.simulation.runner import Fixture, SimulationFailed, _WorkerTokens, run_
 
 @pytest.fixture
 def targets():
+    raw = os.environ.get("SIMULATION_TEST_TARGETS")
+    if not raw:
+        pytest.skip("SIMULATION_TEST_TARGETS is not set (isolated simulation runtime required).")
     return {
         name: SimulationTarget(**target)
-        for name, target in json.loads(os.environ["SIMULATION_TEST_TARGETS"]).items()
+        for name, target in json.loads(raw).items()
     }
 
 
 @pytest.fixture
 def password():
-    return os.environ["SIMULATION_TEST_ADMIN_PASSWORD"]
+    value = os.environ.get("SIMULATION_TEST_ADMIN_PASSWORD")
+    if not value:
+        pytest.skip("SIMULATION_TEST_ADMIN_PASSWORD is not set (isolated simulation runtime required).")
+    return value
 
 
 def _bearer(token):
