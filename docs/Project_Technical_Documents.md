@@ -896,7 +896,12 @@ Test execution results and current statuses are documented below. Scenarios that
 - The pilot line `19K` and stop `101` were retrieved successfully.
 - A STOP_VIEW event with a 3-second dwell time was accepted by the API.
 - The demand API returned `QUIETER`, with current score `1`, baseline score `10`, and ratio `0.1`.
-- The complete Flutter UI workflow and demand indicator display were not independently tested.
+- The Flutter application was launched successfully in Chrome.
+- Passenger demo login succeeded through the Flutter UI.
+- The `19K` line, stop list, and demand indicator were displayed.
+- After selecting `Mühendislik Fakültesi` and waiting, the user navigated away and returned. The displayed demand category was then observed to have changed from `QUIETER` to `NORMAL`.
+
+**Limitation:** No visible countdown or dwell timer was found. Client-side dwell measurement and automatic event submission from the Flutter UI were not independently verified.
 
 **Status:** Partially Passed
 
@@ -1125,7 +1130,7 @@ Test identifiers refer to the test scenarios defined in Section 4.5. Requirement
 | FR-15 Historical Baseline Lookup | AC5 | UC-05 | ST-01, ST-02 | Partial | Partially Verified |
 | FR-16 Relative Demand Classification | AC5 | UC-05 | UT-06, UT-07, UT-08, ST-02 | Covered | Passed |
 | FR-17 Missing or Zero Baseline | AC5 | UC-05 | UT-09 | Covered | Passed |
-| FR-18 Display Relative Demand | AC1, AC5 | UC-05 | ST-01 | Covered | Partially Verified |
+| FR-18 Display Relative Demand | AC1, AC5 | UC-05 | ST-01 (API and manual Flutter UI observation) | Covered | Partially Verified |
 | FR-19 Synthetic Users and Seeding | AC4 | UC-06 | ST-02 | Covered | Partially Verified |
 | FR-20 Protected Admin/Test Panel | AC4, AC6 | UC-06 | ST-02, ST-04 | Partial | Partially Verified |
 
