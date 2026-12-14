@@ -45,6 +45,13 @@ passenger counts or actual vehicle occupancy.
 
 ## Local Development Setup
 
+Requirements are Git, Python 3.11 or newer (the isolated workflow used
+Python 3.12), Docker with Compose and a Linux container engine, and Flutter
+for either client. The accepted Flutter/Dart pair was 3.50.1/3.14.0.
+Compose uses PostgreSQL 16 Alpine and Redis 7 Alpine. Backend dependency
+pins are in [requirements.txt](backend/requirements.txt) and Flutter pins
+are in [pubspec.lock](mobile/pubspec.lock).
+
 The following steps prepare the local PostgreSQL and Redis
 services, initialize the database, seed the required test
 users, and run the backend tests.
@@ -90,6 +97,16 @@ On Windows CMD:
 ```cmd
 copy .env.example .env
 ```
+
+Set `DATABASE_URL` and `REDIS_URL` to your dedicated local services.
+The checked-in `.env.example` contains loopback-only development examples
+and a placeholder `JWT_SECRET`. Replace the placeholder with a locally
+generated value. Defaults include `JWT_ALGORITHM=HS256`,
+`JWT_EXPIRE_MINUTES=60`, `APP_TIMEZONE=Europe/Istanbul`,
+`API_PREFIX=/api/v1` and `RATE_LIMIT_PER_MINUTE=60`.
+The Compose file publishes ports on the host. Use it on an isolated
+development machine and check for collisions before starting it. The
+optional Compose override uses PostgreSQL port 55432 on loopback.
 
 The PostgreSQL port in `DATABASE_URL` must match the
 port exposed by your local Docker configuration.
@@ -159,6 +176,11 @@ and should not be used against production data.
 
 - [Project Charter](docs/DemandSense_Project_Charter.pdf)
 - [Project Plan Word](docs/DemandSense_Project_Plan_EN.docx)
+
+- [Backend and isolated runtime setup](backend/README.md)
+- [Passenger and admin Flutter setup](mobile/README.md)
+- [API contract](docs/API_Contract.md)
+- [Issue #12 test and acceptance evidence](docs/Project_Technical_Documents.md#48-issue-12-delivery-evidence)
 
 The project plan contains the WBS, proposed responsibilities,
 Gantt chart, activity network, critical path analysis,

@@ -321,13 +321,76 @@ The app should switch on `category`, not on `label`. `disclaimer` must be visibl
 
 ---
 
-## 6. Admin / Test Endpoints (later — #12)
+## 6. Admin / Test Endpoints (#12)
 
-Require `role = admin`, otherwise `403 FORBIDDEN`. To be detailed with Muhammet Ali and Yusuf. Candidates:
+Use [login and current-user lookup](#2-authentication-4) to authenticate.
+Send the JWT as `Authorization: Bearer <access-token>`. The API resolves the
+user in its database and requires the current `admin` role for simulation.
 
-- `POST /admin/seed` — reset pilot data, baselines and synthetic users
-- `POST /admin/scenarios/{name}/run` — run a synthetic scenario (e.g. 20 users)
-- `GET /admin/lines/{line_id}/state` — scores, active cooldowns, category before/after
+### 6.1 `POST /admin/scenarios/{name}/run`
+
+The production path prefix defaults to `/api/v1`. Send JSON with exactly
+`scenario` and `fixture`; the former must equal the path name. Valid names
+are `quieter`, `normal`, and `busier`, with 7, 10 and 20 active participants
+respectively. Both fixture choices use a pool of 20 synthetic users.
+`pdf` and `markdown` select built-in fixture profiles, with baseline and
+initial scores of 20/10 and 10/0 respectively. They require no input upload.
+
+```http
+POST /api/v1/admin/scenarios/quieter/run HTTP/1.1
+Authorization: Bearer <access-token>
+Content-Type: application/json
+
+{"scenario":"quieter","fixture":"pdf"}
+```
+
+A 200 response represents a completed run. This example shows the shape of
+the response. The accepted event array is abbreviated to one row.
+
+```json
+{
+  "run_id": "00000000-0000-4000-8000-000000000001",
+  "status": "completed",
+  "scenario": "quieter",
+  "fixture": "pdf",
+  "line_id": 1,
+  "stop_id": 101,
+  "synthetic_user_pool_size": 20,
+  "active_participant_count": 7,
+  "baseline_score": 20,
+  "baseline_slot": 21,
+  "before": {"current_score": 10, "ratio": 0.5, "category": "QUIETER", "calculated_at": "2026-12-14T02:16:30Z"},
+  "after": {"current_score": 17, "ratio": 0.85, "category": "NORMAL", "calculated_at": "2026-12-14T02:16:31Z"},
+  "accepted_events": [{"participant_no": 1, "status": "ACCEPTED", "points": 1, "server_timestamp": "2026-12-14T02:16:31Z"}],
+  "suppressed_events": [{"participant_no": 1, "status": "SUPPRESSED_COOLDOWN", "points": 0, "server_timestamp": "2026-12-14T02:16:31Z"}]
+}
+```
+
+Errors use the [standard envelope](#11-standard-error-body). For example,
+`{"error":{"code":"FORBIDDEN","message":"Admin role is required for this endpoint."}}`.
+
+| HTTP | Code | Meaning |
+|---|---|---|
+| 401 | `TOKEN_MISSING`, `TOKEN_INVALID`, `TOKEN_EXPIRED` | Sign-in required or token no longer valid. |
+| 403 | `FORBIDDEN` | The current user lacks the admin role. |
+| 422 | `VALIDATION_ERROR` | Invalid scenario, fixture, body or path/body mismatch. |
+| 429 | `RATE_LIMITED` | Per-admin simulation request window exceeded. `Retry-After` is an integer in seconds. |
+| 503 | `RATE_LIMIT_UNAVAILABLE` | API cannot enforce the admin Redis rate limit. |
+| 503 | `SIMULATION_WORKER_UNAVAILABLE` | Dispatch disabled, unavailable or refused. |
+| 503 | `SIMULATION_ISOLATION_FAILED`, `SIMULATION_FAILED` | The isolated run or its result could not be verified. Partial isolated writes are possible. |
+
+### 6.2 Same-origin requests and unknown outcomes
+
+Serve the admin bundle and `/api/v1` on the same origin. Preserve
+`Authorization` and `Retry-After` through the proxy. The API-to-manager
+HTTP timeout is 240 seconds and the admin simulation client uses 270
+seconds. Configure the proxy response timeout to allow the backend budget
+and operational margin. Disable proxy retries for simulation POSTs.
+A 429 countdown permits a manual submission once the wait expires. A
+timeout, lost connection, malformed result or ambiguous 503 can leave a
+run in progress or completed on the server. There is no public run status
+or resume endpoint. A new POST creates a separate run. See the
+[operator recovery procedure](../backend/README.md#troubleshooting-and-recovery).
 
 ---
 
