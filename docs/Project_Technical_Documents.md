@@ -842,15 +842,15 @@ Testing activities will be considered complete when:
 
 | Test ID | Scenario | Input / Setup | Expected Result | Traceability | Status |
 |---|---|---|---|---|---|
-| UT-01 | Stop view below the scoring threshold | `STOP_VIEW`, `dwell_seconds=2.9` | The scoring engine returns `0` points. | FR-07, FR-10 / UC-03 / AC2 | Not Executed |
-| UT-02 | Stop view at the scoring threshold | `STOP_VIEW`, `dwell_seconds=3.0` | The scoring engine returns `1` point before cooldown is applied. | FR-07, FR-10 / UC-03 / AC2 | Not Executed |
-| UT-03 | Direct line tracking | `LINE_TRACKING` for line `1` | The scoring engine returns `3` points before cooldown is applied. | FR-08, FR-10 / UC-04 / AC2 | Not Executed |
-| UT-04 | Duplicate event after 899 seconds | Same user and target. Simulate an existing Redis key with 1 second remaining. | Cooldown acquisition fails. The event is `SUPPRESSED_COOLDOWN` and adds `0` points. | FR-12, FR-13, NFR-04 / UC-03, UC-04 / AC3 | Not Executed |
-| UT-05 | Eligible event at 900 seconds | Same user and target. Simulate that the previous key has expired and Redis creates a new key. | Cooldown acquisition succeeds. The event is `ACCEPTED` and starts a new 900-second cooldown. | FR-12, FR-13, NFR-04 / UC-03, UC-04 / AC3 | Not Executed |
-| UT-06 | Ratio below the lower threshold | Current score `7`, baseline `10` | Ratio `0.70`, category `QUIETER`. | FR-16 / UC-05 / AC5 | Not Executed |
-| UT-07 | Ratios at both category boundaries | Current scores `8` and `12`, each with baseline `10` | Ratios `0.80` and `1.20` both return `NORMAL`. | FR-16 / UC-05 / AC5 | Not Executed |
-| UT-08 | Ratio above the upper threshold | Current score `13`, baseline `10` | Ratio `1.30`, category `BUSIER`. | FR-16 / UC-05 / AC5 | Not Executed |
-| UT-09 | Missing or zero baseline | Current score `4`. Test with a missing baseline and with baseline `0`. | Both inputs return `INSUFFICIENT_DATA` with `ratio=null`. | FR-17 / UC-05 / AC5 | Not Executed |
+| UT-01 | Stop view below the scoring threshold | `STOP_VIEW`, `dwell_seconds=2.9` | The scoring engine returns `0` points. | FR-07, FR-10 / UC-03 / AC2 | Passed |
+| UT-02 | Stop view at the scoring threshold | `STOP_VIEW`, `dwell_seconds=3.0` | The scoring engine returns `1` point before cooldown is applied. | FR-07, FR-10 / UC-03 / AC2 | Passed |
+| UT-03 | Direct line tracking | `LINE_TRACKING` for line `1` | The scoring engine returns `3` points before cooldown is applied. | FR-08, FR-10 / UC-04 / AC2 | Passed |
+| UT-04 | Duplicate event after 899 seconds | Same user and target. Simulate an existing Redis key with 1 second remaining. | Cooldown acquisition fails. The event is `SUPPRESSED_COOLDOWN` and adds `0` points. | FR-12, FR-13, NFR-04 / UC-03, UC-04 / AC3 | Passed |
+| UT-05 | Eligible event at 900 seconds | Same user and target. Simulate that the previous key has expired and Redis creates a new key. | Cooldown acquisition succeeds. The event is `ACCEPTED` and starts a new 900-second cooldown. | FR-12, FR-13, NFR-04 / UC-03, UC-04 / AC3 | Passed |
+| UT-06 | Ratio below the lower threshold | Current score `7`, baseline `10` | Ratio `0.70`, category `QUIETER`. | FR-16 / UC-05 / AC5 | Passed |
+| UT-07 | Ratios at both category boundaries | Current scores `8` and `12`, each with baseline `10` | Ratios `0.80` and `1.20` both return `NORMAL`. | FR-16 / UC-05 / AC5 | Passed |
+| UT-08 | Ratio above the upper threshold | Current score `13`, baseline `10` | Ratio `1.30`, category `BUSIER`. | FR-16 / UC-05 / AC5 | Passed |
+| UT-09 | Missing or zero baseline | Current score `4`. Test with a missing baseline and with baseline `0`. | Both inputs return `INSUFFICIENT_DATA` with `ratio=null`. | FR-17 / UC-05 / AC5 | Passed |
 
 
 #### 4.5.2 System-Level Test Scenarios
@@ -861,7 +861,7 @@ System-level testing will verify that the integrated DemandSense Bus application
 
 The following scenarios cover complete user workflows, synthetic simulations, cooldown protection, security, and installation.
 
-All test cases are initially marked as `Not Executed`. Results will be updated after actual execution.
+Test execution results and current statuses are documented below. Scenarios that have not been fully verified retain a partial or unexecuted status.
 
 ##### ST-01 — End-to-End Passenger Workflow
 
@@ -891,9 +891,18 @@ All test cases are initially marked as `Not Executed`. Results will be updated a
 - The backend returns the correct demand category based on current activity and historical baseline.
 - The mobile application displays the returned category and relevant information.
 
+**Actual Results:**
+- Passenger authentication was verified using a valid JWT.
+- The pilot line `19K` and stop `101` were retrieved successfully.
+- A STOP_VIEW event with a 3-second dwell time was accepted by the API.
+- The demand API returned `QUIETER`, with current score `1`, baseline score `10`, and ratio `0.1`.
+- The complete Flutter UI workflow and demand indicator display were not independently tested.
+
+**Status:** Partially Passed
+
 **Traceability:** AC1, AC2, FR-01, FR-04, FR-05, FR-07, FR-10, FR-18, UC-01, UC-02, UC-03, UC-05
 
-**Status:** Not Executed
+**Status:** Partially Passed
 
 ---
 
@@ -927,9 +936,19 @@ All test cases are initially marked as `Not Executed`. Results will be updated a
 - The demand category changes from `QUIETER` to `BUSIER`.
 - Repeating the scenario with the same initial conditions produces the same expected results.
 
+**Actual Results:**
+- The deterministic busier scenario was generated using seed `42`.
+- 20 synthetic users and 20 interaction events were generated.
+- 20 events were inserted into the local PostgreSQL database.
+- The resulting current score was `20`, baseline score was `10`, and ratio was `2.0`.
+- The demand API returned `BUSIER`.
+- Event insertion was performed directly through the database seeding script rather than through 20 independent API requests.
+
+**Status:** Partially Passed
+
 **Traceability:** AC2, AC4, AC5, FR-10, FR-14, FR-16, FR-19, UC-03, UC-05
 
-**Status:** Not Executed
+**Status:** Partially Passed
 
 ---
 
@@ -958,9 +977,17 @@ All test cases are initially marked as `Not Executed`. Results will be updated a
 - The cooldown remains active for the configured 900-second period.
 - Concurrent requests do not cause score inflation.
 
+**Actual Results:**
+- The automated access and abuse test module completed with 58 passing tests.
+- Automated cooldown and abuse-control behavior was covered by the test suite.
+- A separate live concurrent-request test against Redis and PostgreSQL was not performed.
+
+**Status:** Partially Passed
+
+
 **Traceability:** AC3, FR-12, FR-13, NFR-04, UC-03
 
-**Status:** Not Executed
+**Status:** Partially Passed
 
 ---
 
@@ -988,9 +1015,19 @@ All test cases are initially marked as `Not Executed`. Results will be updated a
 - Exceeding the configured rate limit produces HTTP `429`.
 - Error responses follow the documented API contract.
 
+**Actual Results:**
+- Missing JWT was rejected with `TOKEN_MISSING` (HTTP 401).
+- Invalid JWT was rejected with `TOKEN_INVALID` (HTTP 401).
+- A valid passenger JWT successfully accessed protected endpoints.
+- A standard passenger account was rejected from an administrator-only endpoint with `FORBIDDEN` (HTTP 403).
+- Of 61 sequential event requests, 60 passed the rate-limit checks and the 61st was rejected with HTTP 429.
+
+**Status:** Passed
+
+
 **Traceability:** AC6, FR-01–FR-03, NFR-01, NFR-02, UC-01
 
-**Status:** Not Executed
+**Status:** Passed
 
 ---
 
@@ -1024,9 +1061,22 @@ All test cases are initially marked as `Not Executed`. Results will be updated a
 - The application can be started according to the installation documentation.
 - Any limitations or missing dependencies are documented.
 
+**Actual Results:**
+- PostgreSQL and Redis containers started and reported healthy status.
+- Database migrations were verified at the current Alembic head.
+- The API health endpoint confirmed database and Redis connectivity.
+- Python dependency validation completed without broken requirements.
+- Backend tests completed with 285 passed and 20 skipped.
+- Flutter dependency resolution succeeded.
+- Flutter analysis reported no issues.
+- All 507 Flutter tests passed.
+- A fresh installation on a separate machine was not performed.
+
+**Status:** Partially Passed
+
 **Traceability:** AC7, NFR-07
 
-**Status:** Not Executed
+**Status:** Partially Passed
 
 ---
 
@@ -1034,14 +1084,13 @@ All test cases are initially marked as `Not Executed`. Results will be updated a
 
 | Test ID | Test Scenario | Acceptance Criteria | Status |
 |---|---|---|---|
-| ST-01 | End-to-End Passenger Workflow | AC1 | Not Executed |
-| ST-02 | Twenty-User Synthetic Demand Simulation | AC2, AC4, AC5 | Not Executed |
-| ST-03 | Concurrent Duplicate Interaction Suppression | AC3 | Not Executed |
-| ST-04 | Authentication and API Security | AC6 | Not Executed |
-| ST-05 | Clean Local Installation and Setup | AC7 | Not Executed |
+| ST-01 | End-to-End Passenger Workflow | AC1 | Partially Passed |
+| ST-02 | Twenty-User Synthetic Demand Simulation | AC2, AC4, AC5 | Partially Passed |
+| ST-03 | Concurrent Duplicate Interaction Suppression | AC3 | Partially Passed |
+| ST-04 | Authentication and API Security | AC6 | Passed |
+| ST-05 | Clean Local Installation and Setup | AC7 | Partially Passed |
 
-**Execution Note:** These scenarios define the planned system-level tests. Actual execution results, failures, and supporting evidence will be recorded after the relevant implementation and integration work has been completed.
-
+**Execution Note:** The system-level scenarios were executed to the extent documented above. Actual results and remaining limitations are recorded in `docs/evidence/issue-14-e2e-execution-report.md`. Partially passed scenarios retain their status because some acceptance conditions were not verified through the complete live application workflow.
 
 
 ### 4.6 Requirements and Test Traceability Matrix (RTM)
@@ -1059,40 +1108,39 @@ Test identifiers refer to the test scenarios defined in Section 4.5. Requirement
 
 | Requirement | Related AC | Use Case | Test Case(s) | Coverage | Execution Status |
 |---|---|---|---|---|---|
-| FR-01 User Sign-In | AC1, AC6 | UC-01 | ST-01, ST-04 | Covered | Not Executed |
-| FR-02 Session Validation | AC6 | UC-01 | ST-01, ST-04 | Covered | Not Executed |
-| FR-03 Unauthorized Rejection | AC6 | UC-01 | ST-04 | Covered | Not Executed |
-| FR-04 List Pilot Bus Lines | AC1 | UC-02 | ST-01 | Covered | Not Executed |
-| FR-05 View Line and Stop Details | AC1 | UC-02 | ST-01 | Covered | Not Executed |
+| FR-01 User Sign-In | AC1, AC6 | UC-01 | ST-01, ST-04 | Covered | Passed |
+| FR-02 Session Validation | AC6 | UC-01 | ST-01, ST-04 | Covered | Passed |
+| FR-03 Unauthorized Rejection | AC6 | UC-01 | ST-04 | Covered | Passed |
+| FR-04 List Pilot Bus Lines | AC1 | UC-02 | ST-01 | Covered | Passed |
+| FR-05 View Line and Stop Details | AC1 | UC-02 | ST-01 | Covered | Passed |
 | FR-06 UI State Handling | AC1 | UC-02 | TBD | Gap | Not Executed |
-| FR-07 Stop View Dwell Measurement | AC2 | UC-03 | ST-01, UT-01, UT-02 | Partial | Not Executed |
+| FR-07 Stop View Dwell Measurement | AC2 | UC-03 | ST-01, UT-01, UT-02 | Partial | Partially Verified |
 | FR-08 Direct Line Tracking Event | AC2 | UC-04 | UT-03 | Partial | Not Executed |
-| FR-09 Server Validation and Timestamping | AC2 | UC-03, UC-04 | ST-01 | Partial | Not Executed |
-| FR-10 Weighted Scoring Rules | AC2 | UC-03, UC-04 | UT-01, UT-02, UT-03 | Covered | Not Executed |
+| FR-09 Server Validation and Timestamping | AC2 | UC-03, UC-04 | ST-01 | Partial | Partially Verified |
+| FR-10 Weighted Scoring Rules | AC2 | UC-03, UC-04 | UT-01, UT-02, UT-03 | Covered | Passed |
 | FR-11 Shared-Stop Attribution | AC2 | UC-03 | TBD | Gap | Not Executed |
-| FR-12 Atomic Cooldown | AC3 | UC-03, UC-04 | UT-04, UT-05, ST-03 | Covered | Not Executed |
-| FR-13 Cooldown Expiry and Concurrency | AC3 | UC-03, UC-04 | UT-04, UT-05, ST-03 | Covered | Not Executed |
-| FR-14 Rolling Window Aggregation | AC5 | UC-05 | ST-02 | Partial | Not Executed |
-| FR-15 Historical Baseline Lookup | AC5 | UC-05 | ST-01, ST-02 | Partial | Not Executed |
-| FR-16 Relative Demand Classification | AC5 | UC-05 | UT-06, UT-07, UT-08, ST-02 | Covered | Not Executed |
-| FR-17 Missing or Zero Baseline | AC5 | UC-05 | UT-09 | Covered | Not Executed |
-| FR-18 Display Relative Demand | AC1, AC5 | UC-05 | ST-01 | Covered | Not Executed |
-| FR-19 Synthetic Users and Seeding | AC4 | UC-06 | ST-02 | Covered | Not Executed |
-| FR-20 Protected Admin/Test Panel | AC4, AC6 | UC-06 | ST-02, ST-04 | Partial | Not Executed |
+| FR-12 Atomic Cooldown | AC3 | UC-03, UC-04 | UT-04, UT-05, ST-03 | Covered | Partially Verified |
+| FR-13 Cooldown Expiry and Concurrency | AC3 | UC-03, UC-04 | UT-04, UT-05, ST-03 | Covered | Partially Verified |
+| FR-14 Rolling Window Aggregation | AC5 | UC-05 | ST-02 | Partial | Partially Verified |
+| FR-15 Historical Baseline Lookup | AC5 | UC-05 | ST-01, ST-02 | Partial | Partially Verified |
+| FR-16 Relative Demand Classification | AC5 | UC-05 | UT-06, UT-07, UT-08, ST-02 | Covered | Passed |
+| FR-17 Missing or Zero Baseline | AC5 | UC-05 | UT-09 | Covered | Passed |
+| FR-18 Display Relative Demand | AC1, AC5 | UC-05 | ST-01 | Covered | Partially Verified |
+| FR-19 Synthetic Users and Seeding | AC4 | UC-06 | ST-02 | Covered | Partially Verified |
+| FR-20 Protected Admin/Test Panel | AC4, AC6 | UC-06 | ST-02, ST-04 | Partial | Partially Verified |
 
 #### 4.6.2 Non-Functional Requirements Traceability
 
 | Requirement | Related AC | Test Case(s) | Coverage | Execution Status |
 |---|---|---|---|---|
-| NFR-01 Password and Token Security | AC6 | ST-04 | Partial | Not Executed |
-| NFR-02 API Rate Limiting | AC6 | ST-04 | Covered | Not Executed |
+| NFR-01 Password and Token Security | AC6 | ST-04 | Partial | Partially Verified |
+| NFR-02 API Rate Limiting | AC6 | ST-04 | Covered | Passed |
 | NFR-03 Data Minimization and Privacy | AC6 | TBD | Gap | Not Executed |
-| NFR-04 Redis Atomicity | AC3 | ST-03 | Covered | Not Executed |
+| NFR-04 Redis Atomicity | AC3 | ST-03 | Covered | Partially Verified |
 | NFR-05 Safe Failure when Redis is Unavailable | AC3 | TBD | Gap | Not Executed |
 | NFR-06 API Performance | AC1 | TBD | Gap | Not Executed |
-| NFR-07 Reproducibility and Maintainability | AC7 | ST-05 | Covered | Not Executed |
-| NFR-08 Demand Indicator Clarity | AC1 | ST-01 | Partial | Not Executed |
-
+| NFR-07 Reproducibility and Maintainability | AC7 | ST-05 | Covered | Partially Verified |
+| NFR-08 Demand Indicator Clarity | AC1 | ST-01 | Partial | Partially Verified |
 
 #### 4.6.3 Coverage Definitions
 
@@ -1101,6 +1149,8 @@ Test identifiers refer to the test scenarios defined in Section 4.5. Requirement
 - **Gap:** No sufficient test case has been defined.
 
 Coverage represents the completeness of test specifications, not successful test execution.
+
+Execution Status is independent of Coverage. A requirement may have Covered test specifications while its execution remains partially verified or not executed.
 
 #### 4.6.4 Identified Test Coverage Gaps
 
@@ -1122,116 +1172,196 @@ The following areas require additional test cases or extensions to existing scen
 | API Performance | Average response time under 20-user synthetic load |
 | Indicator Clarity | Explicit display of the relative-demand disclaimer |
 
-These gaps must be addressed before claiming complete requirements coverage.
+These gaps remain open and must be addressed before claiming complete requirements verification. Some related API and automated test behavior has been verified, but the listed end-to-end acceptance conditions have not all been demonstrated.
 
 #### 4.6.5 Test Execution Status
 
-The following statuses will be used for test execution:
+The following execution statuses are used in this RTM:
 
-- `Not Executed`: The test has not been executed or its result has not been verified.
-- `Passed`: The actual result matches the expected result.
-- `Failed`: The actual result differs from the expected result.
-- `Blocked`: The test cannot be executed because a dependency is unavailable.
+- `Not Executed`: The requirement has not been tested or no execution evidence is available.
+- `Passed`: The tested requirement behavior matched the expected result within the defined test scope.
+- `Partially Verified`: Some aspects of the requirement were verified, but one or more acceptance conditions remain untested.
+- `Failed`: The actual result differed from the expected result.
+- `Blocked`: The test could not be executed because a required dependency was unavailable.
 
-All ST-01 through ST-05 scenarios are currently marked `Not Executed` in this document.
+Execution status reflects the available evidence as of December 14, 2026.
 
-The execution status of unit tests must be reconciled with actual automated test reports before the final submission.
+The backend and Flutter regression suites completed successfully within their reported results. Live API checks verified passenger authentication, line and stop retrieval, event submission, demand calculation, authorization, and rate limiting.
 
-The RTM will be updated as additional test cases are defined and execution evidence becomes available.
+However, automated test execution does not establish complete live integration coverage. In particular, the mobile passenger workflow, live concurrent Redis behavior, and clean-machine installation remain partially or entirely unverified.
 
-**Current Status:** Initial traceability mapping completed. Partial coverage and missing test cases have been identified. Full verification remains pending.
+The detailed execution results and limitations are documented in `docs/evidence/issue-14-e2e-execution-report.md`.
 
+**Current Status:** Initial requirements traceability is complete. Several requirements have been verified, while others remain partially verified or not executed. Full requirements verification remains pending.
 
-
-### 4.7 Test Results (Optional / As Available)
+### 4.7 Test Results (Issue #14 – E2E Execution)
 
 **Responsible Team Member:** Yusuf Büyüktaş
 
-**Report Date:** December 1, 2026
+**Report Date:** December 14, 2026
 
-**Report Status:** Preliminary – Execution Evidence Pending
+**Report Status:** Execution Completed – Partial E2E Verification
 
 #### 4.7.1 Test Execution Overview
 
-The DemandSense Bus repository contains automated backend tests covering scoring, cooldown, historical baseline evaluation, transit functionality, health checks, and error handling.
+The DemandSense Bus backend, mobile application, and locally integrated services were tested in the existing development environment.
 
-The Flutter project also contains automated tests.
+The following components were verified:
 
-However, the test suites have not yet been executed and independently verified as part of this test report.
+- Backend automated regression tests using pytest.
+- Flutter static analysis and automated tests.
+- PostgreSQL and Redis connectivity through the running API.
+- Passenger authentication and protected API endpoints.
+- Line and stop retrieval.
+- Stop-view event submission and demand classification.
+- Synthetic demand generation and database persistence.
+- Authentication, authorization, and event rate limiting.
 
-Therefore, no unverified pass counts, failure counts, or code coverage percentages are reported.
+The execution results are documented in `docs/evidence/issue-14-e2e-execution-report.md`.
 
-#### 4.7.2 Automated Test Execution Status
+The results distinguish automated tests, live API checks, direct database seeding, and UI-level verification. A successful automated test suite does not by itself establish that every complete end-to-end acceptance scenario has passed.
 
-| Test Suite | Framework | Current Reporting Status |
+#### 4.7.2 Automated Test Execution Results
+
+| Test Suite | Framework / Tool | Result |
 |---|---|---|
-| Backend Unit Tests | pytest | Pending verification |
-| Backend API Tests | pytest / FastAPI TestClient | Pending verification |
-| Database Integration Tests | PostgreSQL / SQLAlchemy | Pending execution |
-| Redis Integration Tests | Redis | Pending execution |
-| Flutter Automated Tests | flutter_test | Pending verification |
-| System-Level Tests | Manual / Automated | Not Executed |
-| Synthetic Simulation Tests | Python / pytest | Not Executed |
+| Backend Full Test Suite | pytest | 285 passed, 20 skipped |
+| Access and Abuse Tests | pytest | 58 passed |
+| Flutter Automated Tests | flutter_test | 507 passed |
+| Flutter Static Analysis | flutter analyze | No issues found |
+| Python Dependency Consistency | pip check | No broken requirements found |
+| Database Migration Status | Alembic | Current revision matches head |
+| API Health Check | FastAPI | Database and Redis healthy |
 
-Existing repository tests will be executed and their results recorded before final validation.
+The backend full test suite completed in 1116.73 seconds, with one warning.
+
+The access and abuse test module completed in 364.30 seconds, with one warning.
+
+Flutter tests completed successfully with 507 passing tests.
+
+These automated results do not replace live concurrency testing against Redis or complete mobile-to-backend acceptance testing.
 
 #### 4.7.3 System Test Results
 
 | Test ID | Scenario | Status |
 |---|---|---|
-| ST-01 | End-to-End Passenger Workflow | Not Executed |
-| ST-02 | Twenty-User Synthetic Demand Simulation | Not Executed |
-| ST-03 | Concurrent Duplicate Interaction Suppression | Not Executed |
-| ST-04 | Authentication and API Security | Not Executed |
-| ST-05 | Clean Local Installation and Setup | Not Executed |
+| ST-01 | End-to-End Passenger Workflow | Partially Passed |
+| ST-02 | Twenty-User Synthetic Demand Simulation | Partially Passed |
+| ST-03 | Concurrent Duplicate Interaction Suppression | Partially Passed |
+| ST-04 | Authentication and API Security | Passed |
+| ST-05 | Clean Local Installation and Setup | Partially Passed |
 
-These statuses describe the execution of the specific system scenarios defined in Section 4.5.2.
+**ST-01 – End-to-End Passenger Workflow**
+
+Passenger login, JWT-protected identity retrieval, line and stop retrieval, stop-view event submission, and demand API response were verified.
+
+A STOP_VIEW event for line 19K and stop 101 was accepted with a dwell time of 3 seconds. The demand API subsequently returned QUIETER with a current score of 1 and a baseline score of 10.
+
+The complete Flutter passenger UI workflow, including its dwell timer and screen-transition behavior, was not independently executed. Therefore, the scenario remains partially passed.
+
+**ST-02 – Twenty-User Synthetic Demand Simulation**
+
+The deterministic busier scenario was generated with seed 42.
+
+The simulation generated 20 synthetic users and 20 interaction events. Its scoring output was:
+
+- Current score: 20
+- Baseline score: 10
+- Demand ratio: 2.00
+- Expected category: BUSIER
+- Calculated category: BUSIER
+
+Twenty synthetic users were already present in the local database. The event seeding command inserted 20 new synthetic events, and the demand API returned BUSIER with a score of 20 and a baseline of 10.
+
+The seeded events were inserted directly into PostgreSQL rather than submitted through the event API. Consequently, this verifies persistence and demand calculation, but not the complete 20-user API-to-Redis-to-database workflow.
+
+**ST-03 – Concurrent Duplicate Interaction Suppression**
+
+The access and abuse automated test module completed with 58 passing tests.
+
+The automated suite provides verification of the implemented access, cooldown, and abuse-control behavior within its test environment.
+
+A separate live concurrent-request test against the running Redis and PostgreSQL services was not performed. The scenario is therefore partially passed.
+
+**ST-04 – Authentication and API Security**
+
+The following checks were verified:
+
+- Missing JWT: rejected with TOKEN_MISSING.
+- Invalid JWT: rejected with TOKEN_INVALID.
+- Valid passenger JWT: authorized access to protected passenger endpoints.
+- Passenger account accessing an admin-only endpoint: rejected with FORBIDDEN.
+- Event rate limit: 60 requests passed the rate-limit checks; request 61 was rejected with HTTP 429.
+
+The tested authentication, authorization, and rate-limit behavior met the expected conditions within the executed scope.
+
+**ST-05 – Clean Local Installation and Setup**
+
+The existing local environment was validated:
+
+- PostgreSQL and Redis containers were running and healthy.
+- Database connectivity and Redis connectivity were verified through the API health endpoint.
+- Alembic reported the current migration revision at the repository head.
+- Python dependency validation completed without broken requirements.
+- The backend full test suite completed successfully.
+- Flutter dependencies were resolved.
+- Flutter static analysis reported no issues.
+- All 507 Flutter tests passed.
+
+A fresh installation from a clean clone on a separate machine was not performed. Therefore, the scenario is partially passed rather than fully passed.
 
 #### 4.7.4 Test Evidence Collection
 
-After test execution, the following evidence will be recorded:
+The detailed execution record is maintained at:
+
+`docs/evidence/issue-14-e2e-execution-report.md`
+
+The report records:
 
 - Test execution date and environment.
 - Test commands and configurations.
-- Total number of executed tests.
-- Number of passed, failed, and skipped tests.
-- Failure details and related GitHub Issues.
-- Relevant logs or screenshots.
-- Code coverage reports, if generated.
-- Results of synthetic demand simulations.
+- Actual automated test results.
+- Live API request and response outcomes.
+- Synthetic simulation results.
+- Authentication and rate-limit checks.
+- Known limitations and deferred checks.
 
-Automated backend tests will be executed using:
+The following existing evidence images are also present in the evidence directory:
 
-`python -m pytest`
+- `evidence/pdf-quieter-result.png`
+- `evidence/markdown-busier-events.png`
 
-Flutter tests will be executed using:
+These images belong to earlier delivery evidence and are not presented as screenshots of the December 14 local API execution.
 
-`flutter test`
-
-The results must be captured from actual execution logs.
+No verified code coverage percentage is reported.
 
 #### 4.7.5 Known Testing Limitations
 
-At the time of this preliminary report:
+The following limitations remain:
 
-- Full end-to-end testing depends on completion of the required integration components.
-- Synthetic simulation results have not yet been verified.
-- Real database and Redis integration must be distinguished from tests using mocked dependencies.
-- No verified code coverage percentage is available for this report.
+- The complete Flutter passenger workflow has not been verified against the live backend.
+- The 20-user synthetic event scenario used direct database insertion rather than 20 independent API submissions.
+- Live concurrent duplicate suppression and cooldown behavior against Redis have not been independently verified.
+- A clean installation on a separate machine has not been performed.
+- The optional isolated admin simulation manager was unavailable in the local environment and returned `SIMULATION_WORKER_UNAVAILABLE` (HTTP 503).
+- No verified code coverage percentage is available.
 - Real-world passenger occupancy accuracy is outside the project scope.
 
-#### 4.7.6 Final Test Report Requirements
+The unavailable optional simulation manager is recorded as a deferred environment-dependent check, not as a failure of the core demand API.
 
-Before final validation, this section will be updated with:
+#### 4.7.6 Final Test Report Conclusion
 
-1. Actual automated test execution results.
-2. Verified system-level test statuses.
-3. Synthetic simulation results involving at least 20 distinct users.
-4. Defect references and regression test results.
-5. Available coverage measurements.
-6. Remaining limitations and unresolved issues.
+Issue #14 execution produced partial end-to-end verification evidence.
 
-**Current Conclusion:** Backend, frontend, access/abuse (`#18`), and isolated admin simulation (`#12`) verification results are consolidated in §4.8 below; final project-wide E2E wrap-up (`#14`, `#16`) remains tracked separately.
+ST-04 passed within the tested scope. ST-01, ST-02, ST-03, and ST-05 were partially passed because their complete acceptance conditions were not all exercised against the live integrated application.
+
+The automated backend and Flutter test suites passed within their reported results. Remaining work is primarily related to complete mobile-to-backend workflow verification, live concurrency testing, and clean-machine installation validation.
+
+The detailed execution report is maintained separately in `docs/evidence/issue-14-e2e-execution-report.md`.
+
+**Current Conclusion:** Issue #14 has execution evidence for automated regression, passenger API operations, synthetic demand calculation, and API security. Remaining end-to-end acceptance gaps are explicitly documented. Previous delivery evidence for Issues #12, #16, and #20 remains consolidated in §4.8 below.
+
+
 
 ## 4.8 Issue #12 Delivery Evidence
 
