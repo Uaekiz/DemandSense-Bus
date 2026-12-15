@@ -6,6 +6,8 @@ import 'core/config/app_constants.dart';
 import 'core/network/api_exception.dart';
 import 'core/theme/app_theme.dart';
 import 'core/dwell_timer.dart';
+import 'core/tracking_cooldown.dart';
+import 'core/storage/tracking_cooldown_storage.dart';
 
 import 'models/bus_line.dart';
 import 'models/bus_stop.dart';
@@ -29,12 +31,14 @@ class DemandSenseApp extends StatefulWidget {
   final bool isMockMode;
 
   final DwellTimer Function()? dwellTimerFactory;
+  final TrackingCooldownStorage? trackingCooldownStorage;
 
   const DemandSenseApp({
     super.key,
     required this.services,
     this.isMockMode = false,
     this.dwellTimerFactory,
+    this.trackingCooldownStorage,
   });
 
   @override
@@ -43,6 +47,9 @@ class DemandSenseApp extends StatefulWidget {
 
 class _DemandSenseAppState extends State<DemandSenseApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
+  late final TrackingCooldownStorage _trackingCooldownStorage;
+
+  final Map<String, DateTime> _trackingDeadlines = {};
 
   User? _currentUser;
 
@@ -63,6 +70,8 @@ class _DemandSenseAppState extends State<DemandSenseApp> {
   @override
   void initState() {
     super.initState();
+    _trackingCooldownStorage =
+        widget.trackingCooldownStorage ?? MemoryTrackingCooldownStorage();
 
     final authService = widget.services.auth;
 
@@ -319,17 +328,58 @@ class _DemandSenseAppState extends State<DemandSenseApp> {
     }
   }
 
-  Future<void> _openTracking(BuildContext context, BusLine line) async {
-    final sessionVersion = _sessionVersion;
+  Future<DateTime?> _readTrackingCooldown(int userId, int lineId) async {
+    final key = '$userId:$lineId';
+    final cached = _trackingDeadlines[key];
 
-    if (!_isSessionActive(sessionVersion)) return;
+    if (cached != null) {
+      return cached;
+    }
+
+    try {
+      return await _trackingCooldownStorage.read(
+        userId: userId,
+        lineId: lineId,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<DateTime?> _openTracking(BuildContext context, BusLine line) async {
+    final sessionVersion = _sessionVersion;
+    final user = _currentUser;
+
+    if (!_isSessionActive(sessionVersion) || user == null) {
+      return null;
+    }
 
     final event = InteractionEvent.lineTracking(lineId: line.id);
 
     try {
       final response = await widget.services.events.submitEvent(event);
 
-      if (!_isSessionActive(sessionVersion)) return;
+      if (!_isSessionActive(sessionVersion)) return null;
+
+      final until = TrackingCooldown.resolveUntil(response);
+
+      if (until != null) {
+        final key = '${user.id}:${line.id}';
+
+        _trackingDeadlines[key] = until;
+
+        try {
+          await _trackingCooldownStorage.save(
+            userId: user.id,
+            lineId: line.id,
+            until: until,
+          );
+        } catch (_) {
+          // Keep the in-memory deadline if persistent storage fails.
+        }
+      }
+
+      if (!_isSessionActive(sessionVersion)) return null;
 
       final String message;
 
@@ -349,30 +399,40 @@ class _DemandSenseAppState extends State<DemandSenseApp> {
           message = 'Etkileşim sonucu doğrulanamadı.';
       }
 
-      if (!context.mounted) return;
+      if (context.mounted) {
+        _showMessage(context, message);
+      }
 
-      _showMessage(context, message);
+      return until;
     } on ApiException catch (error) {
-      if (!_isSessionActive(sessionVersion)) return;
+      if (!_isSessionActive(sessionVersion)) return null;
 
       if (error.isAuthenticationError) {
         await _logout();
-        return;
+        return null;
       }
 
-      if (!context.mounted) return;
+      if (context.mounted) {
+        _showMessage(context, error.userMessage);
+      }
 
-      _showMessage(context, error.userMessage);
+      return null;
     } catch (_) {
-      if (!_isSessionActive(sessionVersion)) return;
+      if (!_isSessionActive(sessionVersion)) return null;
 
-      if (!context.mounted) return;
+      if (context.mounted) {
+        _showMessage(context, 'Hat takip isteği gerçekleştirilemedi.');
+      }
 
-      _showMessage(context, 'Hat takip isteği gerçekleştirilemedi.');
+      return null;
     }
   }
 
   void _openLineDetail(BuildContext context, BusLine line) {
+    final user = _currentUser;
+
+    if (user == null) return;
+
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (context) => LineDetailScreen(
@@ -383,6 +443,7 @@ class _DemandSenseAppState extends State<DemandSenseApp> {
           onTrackLine: _openTracking,
           onSessionExpired: _logout,
           isMockMode: widget.isMockMode,
+          loadTrackingCooldown: () => _readTrackingCooldown(user.id, line.id),
         ),
       ),
     );

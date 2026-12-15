@@ -248,7 +248,7 @@ void main() {
     expect(find.text('Normal'), findsOneWidget);
   });
 
-  testWidgets('Repeated tracking does not score again', (tester) async {
+  testWidgets('Repeated tracking is disabled during cooldown', (tester) async {
     final environment = TestEnvironment();
 
     await openLine(tester, environment);
@@ -256,22 +256,22 @@ void main() {
     await tapTrackingButton(tester);
     await tester.pumpAndSettle();
 
-    await tapTrackingButton(tester);
+    final button = find.byKey(const Key('track_line_button'));
+
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+
+    expect(find.text('Takip isteği kaydedildi'), findsOneWidget);
+
+    await tester.tap(button);
     await tester.pumpAndSettle();
 
-    expect(environment.eventService.events.length, 2);
+    expect(environment.eventService.events.length, 1);
 
     expect(environment.store.getCurrentScore(1), 10);
 
-    expect(find.text('Normal'), findsOneWidget);
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
 
-    expect(
-      find.text(
-        'Bu hat için yakın zamanda takip '
-        'isteği gönderdiniz.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Takip isteği kaydedildi'), findsOneWidget);
   });
 
   testWidgets('Tracking waits before refreshing demand', (tester) async {

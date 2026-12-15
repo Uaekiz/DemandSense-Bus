@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/tracking_cooldown.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/observed_future.dart';
 import '../../models/bus_line.dart';
@@ -23,7 +26,11 @@ class LineDetailScreen extends StatefulWidget {
   final Future<void> Function(BuildContext context, BusLine line, BusStop stop)
   onStopSelected;
 
-  final Future<void> Function(BuildContext context, BusLine line) onTrackLine;
+  final Future<DateTime?> Function(BuildContext context, BusLine line)
+  onTrackLine;
+
+  final Future<DateTime?> Function()? loadTrackingCooldown;
+  final DateTime Function()? now;
 
   final VoidCallback onSessionExpired;
   final bool isMockMode;
@@ -35,6 +42,8 @@ class LineDetailScreen extends StatefulWidget {
     required this.demandService,
     required this.onStopSelected,
     required this.onTrackLine,
+    this.loadTrackingCooldown,
+    this.now,
     required this.onSessionExpired,
     this.isMockMode = false,
   });
@@ -50,6 +59,20 @@ class _LineDetailScreenState extends State<LineDetailScreen> {
   bool _isTracking = false;
 
   bool _isOpeningStop = false;
+  DateTime? _trackingCooldownUntil;
+
+  Timer? _trackingCooldownTimer;
+
+  bool _isLoadingTrackingCooldown = false;
+
+  DateTime _now() => widget.now?.call() ?? DateTime.now();
+
+  bool get _hasTrackingCooldown {
+    return TrackingCooldown.isActive(
+      until: _trackingCooldownUntil,
+      now: _now(),
+    );
+  }
 
   bool get _isInteractionBusy => _isTracking || _isOpeningStop;
 
@@ -64,6 +87,59 @@ class _LineDetailScreenState extends State<LineDetailScreen> {
     _demandFuture = observedFuture(
       widget.demandService.getDemand(widget.line.id),
     );
+    unawaited(_loadTrackingCooldown());
+  }
+
+  Future<void> _loadTrackingCooldown() async {
+    final loader = widget.loadTrackingCooldown;
+
+    if (loader == null) return;
+
+    setState(() {
+      _isLoadingTrackingCooldown = true;
+    });
+
+    try {
+      final until = await loader();
+
+      if (!mounted) return;
+
+      _applyTrackingCooldown(until);
+    } catch (_) {
+      // A storage failure must not prevent normal interaction.
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingTrackingCooldown = false;
+        });
+      }
+    }
+  }
+
+  void _applyTrackingCooldown(DateTime? until) {
+    _trackingCooldownTimer?.cancel();
+
+    if (!mounted) return;
+
+    final remaining = TrackingCooldown.remaining(until: until, now: _now());
+
+    setState(() {
+      _trackingCooldownUntil = remaining > Duration.zero ? until : null;
+    });
+
+    if (remaining <= Duration.zero) return;
+
+    _trackingCooldownTimer = Timer(remaining, () {
+      if (!mounted) return;
+
+      _applyTrackingCooldown(_trackingCooldownUntil);
+    });
+  }
+
+  @override
+  void dispose() {
+    _trackingCooldownTimer?.cancel();
+    super.dispose();
   }
 
   void _refreshAll() {
@@ -192,14 +268,22 @@ class _LineDetailScreenState extends State<LineDetailScreen> {
   }
 
   Future<void> _trackLine(BusLine line) async {
-    if (_isInteractionBusy) return;
+    if (_isInteractionBusy ||
+        _isLoadingTrackingCooldown ||
+        _hasTrackingCooldown) {
+      return;
+    }
 
     setState(() {
       _isTracking = true;
     });
 
     try {
-      await widget.onTrackLine(context, line);
+      final until = await widget.onTrackLine(context, line);
+
+      if (mounted && until != null) {
+        _applyTrackingCooldown(until);
+      }
 
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
         return;
@@ -350,7 +434,12 @@ class _LineDetailScreenState extends State<LineDetailScreen> {
         const SizedBox(height: 16),
         FilledButton.icon(
           key: const Key('track_line_button'),
-          onPressed: _isInteractionBusy ? null : () => _trackLine(line),
+          onPressed:
+              _isInteractionBusy ||
+                  _isLoadingTrackingCooldown ||
+                  _hasTrackingCooldown
+              ? null
+              : () => _trackLine(line),
           icon: _isTracking
               ? const SizedBox(
                   width: 20,
@@ -360,8 +449,18 @@ class _LineDetailScreenState extends State<LineDetailScreen> {
                     strokeWidth: 2,
                   ),
                 )
-              : const Icon(Icons.navigation_outlined),
-          label: Text(_isTracking ? 'İşleniyor...' : 'Hattı takip et'),
+              : Icon(
+                  _hasTrackingCooldown
+                      ? Icons.check_circle_outline
+                      : Icons.navigation_outlined,
+                ),
+          label: Text(
+            _isTracking
+                ? 'İşleniyor...'
+                : _hasTrackingCooldown
+                ? 'Takip isteği kaydedildi'
+                : 'Hattı takip et',
+          ),
         ),
 
         const SizedBox(height: 28),

@@ -87,6 +87,9 @@ Widget buildScreen({
   DemandService? demandService,
   ValueChanged<BusStop>? onStopSelected,
   VoidCallback? onTrackLine,
+  Future<DateTime?> Function()? trackingAction,
+  Future<DateTime?> Function()? loadTrackingCooldown,
+  DateTime Function()? now,
 }) {
   return MaterialApp(
     theme: AppTheme.lightTheme,
@@ -99,7 +102,15 @@ Widget buildScreen({
       },
       onTrackLine: (_, _) async {
         onTrackLine?.call();
+
+        if (trackingAction != null) {
+          return await trackingAction();
+        }
+
+        return null;
       },
+      loadTrackingCooldown: loadTrackingCooldown,
+      now: now,
       onSessionExpired: () {},
       isMockMode: true,
     ),
@@ -200,5 +211,144 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(trackingCalled, isTrue);
+  });
+
+  testWidgets('Accepted tracking disables button until cooldown expires', (
+    tester,
+  ) async {
+    final startedAt = tester.binding.clock.now();
+
+    await tester.pumpWidget(
+      buildScreen(
+        now: () => tester.binding.clock.now(),
+        trackingAction: () async {
+          return startedAt.add(const Duration(minutes: 15));
+        },
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    final button = find.byKey(const Key('track_line_button'));
+
+    await tester.scrollUntilVisible(button, 200);
+
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Takip isteği kaydedildi'), findsOneWidget);
+
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+
+    final deadline = startedAt.add(const Duration(minutes: 15));
+
+    final remaining = deadline.difference(tester.binding.clock.now());
+
+    await tester.pump(remaining - const Duration(seconds: 1));
+
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+
+    expect(find.text('Hattı takip et'), findsOneWidget);
+
+    expect(find.text('Takip isteği kaydedildi'), findsNothing);
+  });
+
+  testWidgets('Stored active cooldown disables tracking on screen entry', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildScreen(
+        now: () => tester.binding.clock.now(),
+        loadTrackingCooldown: () async {
+          return tester.binding.clock.now().add(const Duration(minutes: 10));
+        },
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    final button = find.byKey(const Key('track_line_button'));
+
+    await tester.scrollUntilVisible(button, 200);
+
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+
+    expect(find.text('Takip isteği kaydedildi'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Expired stored cooldown leaves tracking enabled', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildScreen(
+        now: () => tester.binding.clock.now(),
+        loadTrackingCooldown: () async {
+          return tester.binding.clock.now().subtract(
+            const Duration(seconds: 1),
+          );
+        },
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    final button = find.byKey(const Key('track_line_button'));
+
+    await tester.scrollUntilVisible(button, 200);
+
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+
+    expect(find.text('Hattı takip et'), findsOneWidget);
+  });
+
+  testWidgets('Failed tracking without deadline leaves button enabled', (
+    tester,
+  ) async {
+    await tester.pumpWidget(buildScreen(trackingAction: () async => null));
+
+    await tester.pumpAndSettle();
+
+    final button = find.byKey(const Key('track_line_button'));
+
+    await tester.scrollUntilVisible(button, 200);
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+
+    expect(find.text('Hattı takip et'), findsOneWidget);
+  });
+
+  testWidgets('Cooldown timer is cancelled when screen is disposed', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildScreen(
+        now: () => tester.binding.clock.now(),
+        loadTrackingCooldown: () async {
+          return tester.binding.clock.now().add(const Duration(minutes: 15));
+        },
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    await tester.pump(const Duration(minutes: 16));
+
+    expect(tester.takeException(), isNull);
   });
 }
